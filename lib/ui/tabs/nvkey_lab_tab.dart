@@ -21,6 +21,10 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
   final TextEditingController _snRightCtrl = TextEditingController();
   final TextEditingController _modelCtrl = TextEditingController();
 
+  // AppleCare+ 服务计划卡片预览状态（仅本地样式与档案记录，实际 iOS 显示仍由 Apple 服务器按 0xFB01 校验）
+  bool _acEnabled = true;
+  DateTime _acExpireDate = DateTime(2027, 10, 31);
+
   final TextEditingController _nvKeyIdCtrl = TextEditingController(text: '0xFC06');
   final TextEditingController _nvHexValCtrl = TextEditingController();
   final TextEditingController _rawRaceHexCtrl = TextEditingController(text: '05 5A 02 00 01 03');
@@ -170,6 +174,13 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
     final s = ctrl.settings;
     _syncIdentityFieldsFromDevice();
 
+    final displaySerial = _snMainCtrl.text.trim().isNotEmpty
+        ? _snMainCtrl.text.trim().toUpperCase()
+        : (info?.serialMain ?? '未设置');
+    final displayModel = info?.modelDisplayName ??
+        (_modelCtrl.text.trim().isNotEmpty ? _modelCtrl.text.trim().toUpperCase() : 'AirPods Pro 3');
+    final expireText = '${_acExpireDate.year}年${_acExpireDate.month}月${_acExpireDate.day}日';
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
       children: [
@@ -274,6 +285,7 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
                     flex: 3,
                     child: TextField(
                       controller: _snMainCtrl,
+                      onChanged: (_) => setState(() {}),
                       decoration: InputDecoration(
                         labelText: '主序列号 0xFB01 (10-12位)',
                         isDense: true,
@@ -288,6 +300,7 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
                     flex: 2,
                     child: TextField(
                       controller: _modelCtrl,
+                      onChanged: (_) => setState(() {}),
                       decoration: InputDecoration(
                         labelText: '型号 0xFB02',
                         hintText: 'A3059',
@@ -356,6 +369,131 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
                   label: const Text('写入三码序列号与型号并激活 Apple Mode'),
                 ),
               ),
+
+              const Divider(height: 24, color: Color(0xFF1E293B)),
+              Row(
+                children: [
+                  const Icon(Icons.verified_user_rounded, color: Color(0xFFF43F5E), size: 19),
+                  const SizedBox(width: 6),
+                  const Expanded(
+                    child: Text(
+                      'AppleCare+ 服务计划样式（联动 0xFB01）',
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Colors.white),
+                    ),
+                  ),
+                  Switch.adaptive(
+                    value: _acEnabled,
+                    onChanged: (v) => setState(() => _acEnabled = v),
+                  ),
+                ],
+              ),
+              if (_acEnabled) ...[
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.2),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(Icons.apple, color: Color(0xFFEF4444), size: 28),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'AppleCare+ 服务计划',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF0F172A),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '到期日期：$expireText',
+                                  style: const TextStyle(fontSize: 12.5, color: Color(0xFF475569)),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Container(height: 0.8, color: const Color(0xFFE2E8F0)),
+                      const SizedBox(height: 10),
+                      Text(
+                        displayModel,
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '序列号：$displaySerial',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontFamily: 'monospace',
+                          color: Color(0xFF475569),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      const Text(
+                        '你的设备享有以下保障：',
+                        style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text('✓ 意外损坏', style: TextStyle(fontSize: 12.5, color: Color(0xFF334155))),
+                      const Text('✓ 快速更换', style: TextStyle(fontSize: 12.5, color: Color(0xFF334155))),
+                      const Text('✓ 优先获取协助', style: TextStyle(fontSize: 12.5, color: Color(0xFF334155))),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.calendar_today_rounded, size: 16),
+                    label: Text('调整预览到期日期：$expireText'),
+                    onPressed: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: _acExpireDate,
+                        firstDate: DateTime.now(),
+                        lastDate: DateTime(2035, 12, 31),
+                      );
+                      if (picked != null) {
+                        setState(() => _acExpireDate = picked);
+                        ctrl.showMessage('已更新本地 AppleCare+ 档案到期日为 ${_acExpireDate.year}-${_acExpireDate.month}-${_acExpireDate.day}');
+                      }
+                    },
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  '说明：iPhone 设置页中的 AppleCare+ 保修状态与到期日由苹果服务器根据主序列号 0xFB01 联网校验下发，耳机端无对应 NVKEY 日期字段。此处卡片用于本软件内预览与记录，如需 iPhone 端显示 AC+，需向 0xFB01 写入对应的有效序列号。',
+                  style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+                ),
+              ],
             ],
           ),
         ),
