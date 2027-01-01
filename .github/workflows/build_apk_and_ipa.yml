@@ -52,6 +52,7 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+      - run: dart run flutter_launcher_icons
 
       - name: Build iOS Release (No Codesign)
         run: flutter build ios --release --no-codesign
