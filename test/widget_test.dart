@@ -205,7 +205,7 @@ void main() {
     await tester.pumpWidget(const FlyccProApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('悦虎工坊 Pro'), findsOneWidget);
+    expect(find.text('Flycc Professional Version'), findsOneWidget);
     expect(find.text('耳机控制'), findsOneWidget);
     expect(find.text('10段 PEQ'), findsOneWidget);
     expect(find.text('自制 OTA'), findsOneWidget);
