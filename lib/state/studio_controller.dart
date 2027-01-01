@@ -40,6 +40,7 @@ class StudioController extends ChangeNotifier {
   final List<PacketLogEntry> packetLogs = [];
   String? statusBanner;
   bool statusIsError = false;
+  Timer? _bannerTimer;
 
   // 10-Band Parametric EQ state
   List<EqBand> eqBands = createBandsFromPreset(curatedEqPresets.first);
@@ -118,13 +119,25 @@ class StudioController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void showMessage(String msg, {bool error = false}) {
+  void showMessage(
+    String msg, {
+    bool error = false,
+    Duration duration = const Duration(seconds: 2),
+  }) {
+    _bannerTimer?.cancel();
     statusBanner = msg;
     statusIsError = error;
     notifyListeners();
+
+    _bannerTimer = Timer(duration, () {
+      clearBanner();
+    });
   }
 
   void clearBanner() {
+    _bannerTimer?.cancel();
+    _bannerTimer = null;
+    if (statusBanner == null) return;
     statusBanner = null;
     notifyListeners();
   }
@@ -320,17 +333,104 @@ class StudioController extends ChangeNotifier {
   // FlyCC Controls & Settings mutations
   // ---------------------------------------------------------------------------
 
+  YfySettings _withOptimisticSetting(YfySettings s, int settingId, int value) {
+    final raw = Uint8List.fromList(s.raw);
+    if (settingId < raw.length) {
+      raw[settingId] = value & 0xFF;
+    }
+
+    bool conversationAwareness = s.conversationAwareness;
+    bool adaptiveAnc = s.adaptiveAnc;
+    bool vividTransparency = s.vividTransparency;
+    bool windNoiseReduction = s.windNoiseReduction;
+
+    switch (settingId) {
+      case YfySettingId.conversationAwareness:
+        conversationAwareness = value == 1;
+        break;
+      case YfySettingId.adaptiveAnc:
+        adaptiveAnc = value == 1;
+        break;
+      case YfySettingId.vividTransparency:
+        vividTransparency = value == 1;
+        break;
+      case YfySettingId.windNoise:
+        windNoiseReduction = value == 1;
+        break;
+    }
+
+    return YfySettings(
+      raw: raw,
+      popupEnabled: s.popupEnabled,
+      inEarDetection: s.inEarDetection,
+      heySiri: s.heySiri,
+      doubleTapL: s.doubleTapL,
+      doubleTapR: s.doubleTapR,
+      pressL: s.pressL,
+      pressR: s.pressR,
+      tripleTapL: s.tripleTapL,
+      tripleTapR: s.tripleTapR,
+      fiveTapL: s.fiveTapL,
+      fiveTapR: s.fiveTapR,
+      ancMode: s.ancMode,
+      ancScene: s.ancScene,
+      eqPresetIndex: s.eqPresetIndex,
+      eqPresetCount: s.eqPresetCount,
+      gameMode: s.gameMode,
+      windNoiseReduction: windNoiseReduction,
+      windSensitivity: s.windSensitivity,
+      pressSensitivityL: s.pressSensitivityL,
+      pressSensitivityR: s.pressSensitivityR,
+      pressSpeed: s.pressSpeed,
+      holdDuration: s.holdDuration,
+      headTracking: s.headTracking,
+      empEnabled: s.empEnabled,
+      empMode: s.empMode,
+      caseChime: s.caseChime,
+      endCallMode: s.endCallMode,
+      adaptiveAnc: adaptiveAnc,
+      vividTransparency: vividTransparency,
+      touchWhileWorn: s.touchWhileWorn,
+      inEarSensitivityL: s.inEarSensitivityL,
+      inEarSensitivityR: s.inEarSensitivityR,
+      conversationAwareness: conversationAwareness,
+      headGestures: s.headGestures,
+      headGestureAcceptShake: s.headGestureAcceptShake,
+      leftRightAdapt: s.leftRightAdapt,
+    );
+  }
+
   Future<void> updateYfySetting(int settingId, int value, {String? label}) async {
     final ctrl = yfy;
     if (ctrl == null) return;
+    final prev = settings;
+
+    // 1. Optimistic update so toggle switches animate immediately on tap
+    if (settings != null) {
+      settings = _withOptimisticSetting(settings!, settingId, value);
+      notifyListeners();
+    }
+
     try {
       await ctrl.setSetting(settingId, value);
+      // 2. Delay readback slightly; preserve newly toggled state for extended 1563E bits
+      await Future.delayed(const Duration(milliseconds: 220));
       final updated = await ctrl.readSettings();
-      if (updated != null) settings = updated;
+      if (updated != null) {
+        final isExtendedToggle = settingId == YfySettingId.conversationAwareness ||
+            settingId == YfySettingId.adaptiveAnc ||
+            settingId == YfySettingId.vividTransparency;
+        settings = isExtendedToggle
+            ? _withOptimisticSetting(updated, settingId, value)
+            : updated;
+      }
       if (label != null) showMessage('已应用: $label');
       notifyListeners();
     } catch (e) {
+      // 3. Roll back only if the BLE/SPP command actually failed
+      settings = prev;
       showMessage('设置失败: $e', error: true);
+      notifyListeners();
     }
   }
 
@@ -845,6 +945,7 @@ class StudioController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _bannerTimer?.cancel();
     _nativeEventSub?.cancel();
     _realtimeDebounce?.cancel();
     disconnect(silent: true);
