@@ -86,7 +86,6 @@ class StudioController extends ChangeNotifier {
   }
 
   bool get isConnected => race != null && race!.transport.connected && settings != null;
-  bool get isDemoSession => race?.transport.kind == 'demo';
 
   double get currentHeadroomDb => computeHeadroomDb(eqBands);
 
@@ -142,6 +141,12 @@ class StudioController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setPreferredTransport(String transport) {
+    if (preferredTransport == transport) return;
+    preferredTransport = transport;
+    notifyListeners();
+  }
+
   Future<void> refreshPairedAndScan() async {
     try {
       final granted = await NativeBridge.requestPermissions();
@@ -190,24 +195,6 @@ class StudioController extends ChangeNotifier {
       showMessage('已连接 ${deviceInfo?.modelDisplayName ?? earbud.name} (${transport.kind.toUpperCase()})');
     } catch (e) {
       showMessage('$e', error: true);
-    } finally {
-      isConnecting = false;
-      notifyListeners();
-    }
-  }
-
-  /// Launch hardware-accurate 1563E Pro3 (`AB1563E · S82`) simulator session.
-  Future<void> connectDemo1563EPro3() async {
-    if (isConnecting) return;
-    isConnecting = true;
-    clearBanner();
-    notifyListeners();
-    try {
-      final sim = Simulated1563EPro3Transport();
-      await _attachTransport(sim);
-      showMessage('已进入 1563E Pro3 (洛达 AB1563E · S82) 虚拟真机模式，可完整体验自定义 PEQ 与自制 OTA 刷机流程');
-    } catch (e) {
-      showMessage('启动虚拟真机失败: $e', error: true);
     } finally {
       isConnecting = false;
       notifyListeners();
@@ -405,7 +392,6 @@ class StudioController extends ChangeNotifier {
     if (ctrl == null) return;
     final prev = settings;
 
-    // 1. Optimistic update so toggle switches animate immediately on tap
     if (settings != null) {
       settings = _withOptimisticSetting(settings!, settingId, value);
       notifyListeners();
@@ -413,7 +399,6 @@ class StudioController extends ChangeNotifier {
 
     try {
       await ctrl.setSetting(settingId, value);
-      // 2. Delay readback slightly; preserve newly toggled state for extended 1563E bits
       await Future.delayed(const Duration(milliseconds: 220));
       final updated = await ctrl.readSettings();
       if (updated != null) {
@@ -427,7 +412,6 @@ class StudioController extends ChangeNotifier {
       if (label != null) showMessage('已应用: $label');
       notifyListeners();
     } catch (e) {
-      // 3. Roll back only if the BLE/SPP command actually failed
       settings = prev;
       showMessage('设置失败: $e', error: true);
       notifyListeners();
@@ -522,7 +506,7 @@ class StudioController extends ChangeNotifier {
 
   Future<void> pushRealtimeEqNow() async {
     if (peq == null || !isConnected) {
-      showMessage('请先连接耳机或开启 1563E 虚拟真机后再试听 DSP 实时音效', error: true);
+      showMessage('请先连接耳机后再试听 DSP 实时音效', error: true);
       return;
     }
     try {
@@ -581,7 +565,7 @@ class StudioController extends ChangeNotifier {
 
   Future<void> exportEqJsonFile() async {
     final map = {
-      'app': 'TigerPods Studio (悦虎工坊 Pro)',
+      'app': 'Flycc Professional Version',
       'target': deviceInfo?.chipName ?? 'AB1563E',
       'headroomDb': double.parse(currentHeadroomDb.toStringAsFixed(2)),
       'bands': eqBands.map((b) => b.toJson()).toList(),
@@ -663,7 +647,7 @@ class StudioController extends ChangeNotifier {
   }
 
   /// Generate a clean synthetic 1563E Pro3 (`S82 · AB1563E`) custom FOTA test image
-  /// for immediate demo/testing when user wants to test custom OTA repacking or virtual flashing.
+  /// for immediate testing of custom OTA repacking.
   void loadDemo1563ECustomFirmware() {
     final buf = Uint8List(0x3000)..fillRange(0, 0x3000, 0xFF);
     final bd = ByteData.sublistView(buf);
@@ -676,15 +660,10 @@ class StudioController extends ChangeNotifier {
       w += 4 + val.length;
     }
 
-    // TLV 0x0011: LZMA compression (0x01, 0x00)
     putTlv(0x0011, [0x01, 0x00]);
-    // TLV 0x0013: version string
     putTlv(0x0013, [...ascii.encode('V31.6.82.18.CUSTOM_PRO3'), 0x00]);
-    // TLV 0x0020: target chip AB1563E
     putTlv(0x0020, [...ascii.encode('AB1563E'), 0x00]);
-    // TLV 0x0021: target board S82
     putTlv(0x0021, [...ascii.encode('S82_PRO3_TB'), 0x00]);
-    // TLV 0x0012: 2 movers (CM4 @ 0x14000 + ROFS chimes @ 0x1A6000)
     final moverBytes = Uint8List(4 + 24);
     ByteData.sublistView(moverBytes)
       ..setUint32(0, 2, Endian.little)
@@ -696,7 +675,6 @@ class StudioController extends ChangeNotifier {
       ..setUint32(24, 0x001A6000, Endian.little);
     putTlv(0x0012, moverBytes);
 
-    // Fill payload data in 0x1000..0x3000
     for (int i = 0x1000; i < buf.length; i++) {
       buf[i] = (i * 37 + 0x5A) & 0xFF;
     }
@@ -705,7 +683,6 @@ class StudioController extends ChangeNotifier {
     loadPrimaryFirmwareBytes('S82_AB1563E_V31.6.82.18_CUSTOM_fota.bin', signed);
   }
 
-  /// Recalculate header SHA-256 & optionally modify TLV `0x0013` version string on loaded custom `.bin`.
   Future<void> repairAndPatchCustomFirmware({String? newVersion, bool exportToDisk = false}) async {
     if (primaryFwBytes == null) {
       showMessage('请先载入需要处理的本地 FOTA .bin 固件包', error: true);
