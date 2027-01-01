@@ -25,6 +25,7 @@ jobs:
       - name: Install dependencies & run tests
         run: |
           flutter pub get
+          dart run flutter_launcher_icons
           flutter test
 
       - name: Build Android APK
