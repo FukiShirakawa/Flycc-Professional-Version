@@ -159,41 +159,58 @@ class _StudioShellScreenState extends State<StudioShellScreen> {
           ),
           body: Column(
             children: [
-              if (ctrl.statusBanner != null)
-                Container(
-                  width: double.infinity,
-                  margin: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                  decoration: BoxDecoration(
-                    color: ctrl.statusIsError
-                        ? const Color(0xFF7F1D1D).withValues(alpha: 0.75)
-                        : const Color(0xFF0C4A6E).withValues(alpha: 0.75),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: ctrl.statusIsError ? const Color(0xFFF87171) : const Color(0xFF38BDF8),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                transitionBuilder: (child, animation) {
+                  return FadeTransition(
+                    opacity: animation,
+                    child: SizeTransition(
+                      sizeFactor: animation,
+                      axisAlignment: -1.0,
+                      child: child,
                     ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        ctrl.statusIsError ? Icons.error_outline_rounded : Icons.check_circle_outline_rounded,
-                        size: 18,
-                        color: ctrl.statusIsError ? const Color(0xFFFCA5A5) : const Color(0xFF7DD3FC),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          ctrl.statusBanner!,
-                          style: const TextStyle(fontSize: 12, color: Colors.white),
+                  );
+                },
+                child: ctrl.statusBanner == null
+                    ? const SizedBox.shrink(key: ValueKey('banner_empty'))
+                    : Container(
+                        key: ValueKey(ctrl.statusBanner),
+                        width: double.infinity,
+                        margin: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                        decoration: BoxDecoration(
+                          color: ctrl.statusIsError
+                              ? const Color(0xFF7F1D1D).withValues(alpha: 0.75)
+                              : const Color(0xFF0C4A6E).withValues(alpha: 0.75),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: ctrl.statusIsError ? const Color(0xFFF87171) : const Color(0xFF38BDF8),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              ctrl.statusIsError
+                                  ? Icons.error_outline_rounded
+                                  : Icons.check_circle_outline_rounded,
+                              size: 18,
+                              color: ctrl.statusIsError ? const Color(0xFFFCA5A5) : const Color(0xFF7DD3FC),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                ctrl.statusBanner!,
+                                style: const TextStyle(fontSize: 12, color: Colors.white),
+                              ),
+                            ),
+                            InkWell(
+                              onTap: ctrl.clearBanner,
+                              child: const Icon(Icons.close_rounded, size: 17, color: Color(0xFFCBD5E1)),
+                            ),
+                          ],
                         ),
                       ),
-                      InkWell(
-                        onTap: ctrl.clearBanner,
-                        child: const Icon(Icons.close_rounded, size: 17, color: Color(0xFFCBD5E1)),
-                      ),
-                    ],
-                  ),
-                ),
+              ),
               Expanded(
                 child: IndexedStack(
                   index: _tabIndex,
