@@ -21,10 +21,6 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
   final TextEditingController _snRightCtrl = TextEditingController();
   final TextEditingController _modelCtrl = TextEditingController();
 
-  // AppleCare+ 服务计划卡片预览状态（仅本地样式与档案记录，实际 iOS 显示仍由 Apple 服务器按 0xFB01 校验）
-  bool _acEnabled = true;
-  DateTime _acExpireDate = DateTime(2027, 10, 31);
-
   final TextEditingController _nvKeyIdCtrl = TextEditingController(text: '0xFC06');
   final TextEditingController _nvHexValCtrl = TextEditingController();
   final TextEditingController _rawRaceHexCtrl = TextEditingController(text: '05 5A 02 00 01 03');
@@ -167,6 +163,20 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
     super.dispose();
   }
 
+  InputDecoration _iosInputDecoration(String label, {String? hint}) {
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      isDense: true,
+      filled: true,
+      fillColor: const Color(0xFFF2F2F7),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide.none,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ctrl = widget.ctrl;
@@ -174,29 +184,22 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
     final s = ctrl.settings;
     _syncIdentityFieldsFromDevice();
 
-    final displaySerial = _snMainCtrl.text.trim().isNotEmpty
-        ? _snMainCtrl.text.trim().toUpperCase()
-        : (info?.serialMain ?? '未设置');
-    final displayModel = info?.modelDisplayName ??
-        (_modelCtrl.text.trim().isNotEmpty ? _modelCtrl.text.trim().toUpperCase() : 'AirPods Pro 3');
-    final expireText = '${_acExpireDate.year}年${_acExpireDate.month}月${_acExpireDate.day}日';
-
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
       children: [
-        // Card 1: iOS Popup Unlock, Chime Volume & Identity Editor
+        // Card 1: iOS Popup Unlock, Chime Volume & Identity Editor (AC+ 卡片已移除)
         _LabSectionCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Row(
                 children: [
-                  Icon(Icons.phone_iphone_rounded, color: Color(0xFF22D3EE), size: 21),
+                  Icon(Icons.phone_iphone_rounded, color: Color(0xFF007AFF), size: 21),
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'iOS 原生弹窗修复、提示音音量与三码序列号定制',
-                      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: Colors.white),
+                      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: Color(0xFF1C1C1E)),
                     ),
                   ),
                 ],
@@ -204,29 +207,32 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
               const SizedBox(height: 8),
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('iOS 开盖原生弹窗与设备信息模拟 (Setting 3 + 0xFB00)'),
+                title: const Text(
+                  'iOS 开盖原生弹窗与设备信息模拟 (Setting 3 + 0xFB00)',
+                  style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14),
+                ),
                 subtitle: Text(
                   info == null
                       ? '连接耳机后可一键解锁刷机后丢失的 iPhone 弹窗动画'
                       : '当前 Apple Mode (0xFB00): ${info.appleModeEnabled ? "已激活" : "未激活"}',
-                  style: const TextStyle(fontSize: 11.5, color: Color(0xFF94A3B8)),
+                  style: const TextStyle(fontSize: 11.5, color: Color(0xFF8E8E93)),
                 ),
                 value: s?.popupEnabled ?? true,
                 onChanged: !ctrl.isConnected ? null : (v) => ctrl.setIosPopup(v),
               ),
 
               if (ctrl.chimeVolumeLevel != null) ...[
-                const Divider(height: 18, color: Color(0xFF1E293B)),
+                const Divider(height: 18, color: Color(0xFFE5E5EA)),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Text(
                       '硬件提示音音量表 (NVKEY 0xE084 · 防炸耳调优)',
-                      style: TextStyle(fontSize: 13, color: Color(0xFFE2E8F0)),
+                      style: TextStyle(fontSize: 13, color: Color(0xFF1C1C1E)),
                     ),
                     Text(
                       '${(_chimeVolDraft ?? ctrl.chimeVolumeLevel!.toDouble()).round()} / 15',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF38BDF8)),
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF007AFF)),
                     ),
                   ],
                 ),
@@ -243,20 +249,13 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
                 ),
               ],
 
-              const Divider(height: 22, color: Color(0xFF1E293B)),
+              const Divider(height: 22, color: Color(0xFFE5E5EA)),
               Row(
                 children: [
                   Expanded(
                     child: TextField(
                       controller: _nameCtrl,
-                      decoration: InputDecoration(
-                        labelText: '蓝牙名称 (三层 NVKEY 同步改名)',
-                        hintText: '如 AirPods Pro',
-                        isDense: true,
-                        filled: true,
-                        fillColor: const Color(0xFF0B1120),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
+                      decoration: _iosInputDecoration('蓝牙名称 (三层 NVKEY 同步改名)', hint: '如 AirPods Pro'),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -285,14 +284,7 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
                     flex: 3,
                     child: TextField(
                       controller: _snMainCtrl,
-                      onChanged: (_) => setState(() {}),
-                      decoration: InputDecoration(
-                        labelText: '主序列号 0xFB01 (10-12位)',
-                        isDense: true,
-                        filled: true,
-                        fillColor: const Color(0xFF0B1120),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
+                      decoration: _iosInputDecoration('主序列号 0xFB01 (10-12位)'),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -300,15 +292,7 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
                     flex: 2,
                     child: TextField(
                       controller: _modelCtrl,
-                      onChanged: (_) => setState(() {}),
-                      decoration: InputDecoration(
-                        labelText: '型号 0xFB02',
-                        hintText: 'A3059',
-                        isDense: true,
-                        filled: true,
-                        fillColor: const Color(0xFF0B1120),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
+                      decoration: _iosInputDecoration('型号 0xFB02', hint: 'A3059'),
                     ),
                   ),
                 ],
@@ -319,34 +303,23 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
                   Expanded(
                     child: TextField(
                       controller: _snLeftCtrl,
-                      decoration: InputDecoration(
-                        labelText: '左耳序列号 0xFB17',
-                        isDense: true,
-                        filled: true,
-                        fillColor: const Color(0xFF0B1120),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
+                      decoration: _iosInputDecoration('左耳序列号 0xFB17'),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: TextField(
                       controller: _snRightCtrl,
-                      decoration: InputDecoration(
-                        labelText: '右耳序列号 0xFB18',
-                        isDense: true,
-                        filled: true,
-                        fillColor: const Color(0xFF0B1120),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
+                      decoration: _iosInputDecoration('右耳序列号 0xFB18'),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
-                child: FilledButton.tonalIcon(
+                height: 44,
+                child: FilledButton.icon(
                   onPressed: !ctrl.isConnected
                       ? null
                       : () async {
@@ -369,131 +342,6 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
                   label: const Text('写入三码序列号与型号并激活 Apple Mode'),
                 ),
               ),
-
-              const Divider(height: 24, color: Color(0xFF1E293B)),
-              Row(
-                children: [
-                  const Icon(Icons.verified_user_rounded, color: Color(0xFFF43F5E), size: 19),
-                  const SizedBox(width: 6),
-                  const Expanded(
-                    child: Text(
-                      'AppleCare+ 服务计划样式（联动 0xFB01）',
-                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Colors.white),
-                    ),
-                  ),
-                  Switch.adaptive(
-                    value: _acEnabled,
-                    onChanged: (v) => setState(() => _acEnabled = v),
-                  ),
-                ],
-              ),
-              if (_acEnabled) ...[
-                const SizedBox(height: 8),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.2),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF1F5F9),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: const Icon(Icons.apple, color: Color(0xFFEF4444), size: 28),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'AppleCare+ 服务计划',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: Color(0xFF0F172A),
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '到期日期：$expireText',
-                                  style: const TextStyle(fontSize: 12.5, color: Color(0xFF475569)),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Container(height: 0.8, color: const Color(0xFFE2E8F0)),
-                      const SizedBox(height: 10),
-                      Text(
-                        displayModel,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '序列号：$displaySerial',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontFamily: 'monospace',
-                          color: Color(0xFF475569),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      const Text(
-                        '你的设备享有以下保障：',
-                        style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                      ),
-                      const SizedBox(height: 4),
-                      const Text('✓ 意外损坏', style: TextStyle(fontSize: 12.5, color: Color(0xFF334155))),
-                      const Text('✓ 快速更换', style: TextStyle(fontSize: 12.5, color: Color(0xFF334155))),
-                      const Text('✓ 优先获取协助', style: TextStyle(fontSize: 12.5, color: Color(0xFF334155))),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    icon: const Icon(Icons.calendar_today_rounded, size: 16),
-                    label: Text('调整预览到期日期：$expireText'),
-                    onPressed: () async {
-                      final picked = await showDatePicker(
-                        context: context,
-                        initialDate: _acExpireDate,
-                        firstDate: DateTime.now(),
-                        lastDate: DateTime(2035, 12, 31),
-                      );
-                      if (picked != null) {
-                        setState(() => _acExpireDate = picked);
-                        ctrl.showMessage('已更新本地 AppleCare+ 档案到期日为 ${_acExpireDate.year}-${_acExpireDate.month}-${_acExpireDate.day}');
-                      }
-                    },
-                  ),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  '说明：iPhone 设置页中的 AppleCare+ 保修状态与到期日由苹果服务器根据主序列号 0xFB01 联网校验下发，耳机端无对应 NVKEY 日期字段。此处卡片用于本软件内预览与记录，如需 iPhone 端显示 AC+，需向 0xFB01 写入对应的有效序列号。',
-                  style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
-                ),
-              ],
             ],
           ),
         ),
@@ -506,12 +354,12 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
             children: [
               const Row(
                 children: [
-                  Icon(Icons.developer_board_rounded, color: Color(0xFFFBBF24), size: 21),
+                  Icon(Icons.developer_board_rounded, color: Color(0xFFFF9500), size: 21),
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'NVKEY 底层寄存器十六进制直读 / 直改',
-                      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: Colors.white),
+                      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: Color(0xFF1C1C1E)),
                     ),
                   ),
                 ],
@@ -519,7 +367,7 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
               const SizedBox(height: 6),
               const Text(
                 '内置声学校准硬件防呆锁（自动拦截 0xE1E5 / 0xE1C0 麦克风校准区覆写），其余 1563E 参数均可双耳同步读写调试。',
-                style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+                style: TextStyle(fontSize: 12, color: Color(0xFF8E8E93)),
               ),
               const SizedBox(height: 10),
               SingleChildScrollView(
@@ -529,7 +377,12 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
                     return Padding(
                       padding: const EdgeInsets.only(right: 6),
                       child: ActionChip(
-                        label: Text(item.label, style: const TextStyle(fontSize: 11.5)),
+                        backgroundColor: const Color(0xFFF2F2F7),
+                        side: BorderSide.none,
+                        label: Text(
+                          item.label,
+                          style: const TextStyle(fontSize: 11.5, color: Color(0xFF1C1C1E)),
+                        ),
                         onPressed: () {
                           setState(() {
                             _nvKeyIdCtrl.text = '0x${item.key.toRadixString(16).toUpperCase().padLeft(4, "0")}';
@@ -550,13 +403,7 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
                     flex: 3,
                     child: TextField(
                       controller: _nvKeyIdCtrl,
-                      decoration: InputDecoration(
-                        labelText: 'NVKEY ID (Hex)',
-                        isDense: true,
-                        filled: true,
-                        fillColor: const Color(0xFF0B1120),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
+                      decoration: _iosInputDecoration('NVKEY ID (Hex)'),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -577,25 +424,25 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
               TextField(
                 controller: _nvHexValCtrl,
                 maxLines: 3,
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
-                decoration: InputDecoration(
-                  labelText: 'Payload 十六进制字节 (空格分隔)',
-                  hintText: '例如: 33 31 2E 36 2E 38 32 2E 31 32',
-                  filled: true,
-                  fillColor: const Color(0xFF0B1120),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5, color: Color(0xFF1C1C1E)),
+                decoration: _iosInputDecoration(
+                  'Payload 十六进制字节 (空格分隔)',
+                  hint: '例如: 33 31 2E 36 2E 38 32 2E 31 32',
                 ),
               ),
               if (_nvAsciiPreview != null) ...[
                 const SizedBox(height: 6),
                 Text(
                   'ASCII 解码预览: $_nvAsciiPreview',
-                  style: const TextStyle(fontSize: 11.5, color: Color(0xFF34D399)),
+                  style: const TextStyle(fontSize: 11.5, color: Color(0xFF1D8348)),
                 ),
               ],
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('通过 0x0D01 AWS 中继同时写入副耳', style: TextStyle(fontSize: 13)),
+                title: const Text(
+                  '通过 0x0D01 AWS 中继同时写入副耳',
+                  style: TextStyle(fontSize: 13, color: Color(0xFF1C1C1E)),
+                ),
                 value: _syncPartnerNv,
                 onChanged: (v) => setState(() => _syncPartnerNv = v),
               ),
@@ -605,23 +452,17 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
         const SizedBox(height: 14),
 
         // Card 3: Live RACE Packet Console & Raw Frame Sender
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF111827),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: const Color(0xFF1F2937)),
-          ),
+        _LabSectionCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  const Icon(Icons.terminal_rounded, color: Color(0xFF38BDF8), size: 20),
+                  const Icon(Icons.terminal_rounded, color: Color(0xFF007AFF), size: 20),
                   const SizedBox(width: 8),
                   Text(
                     'RACE 协议实时抓包控制台 (${ctrl.packetLogs.length})',
-                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: Colors.white),
+                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: Color(0xFF1C1C1E)),
                   ),
                   const Spacer(),
                   TextButton(
@@ -640,14 +481,8 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
                   Expanded(
                     child: TextField(
                       controller: _rawRaceHexCtrl,
-                      style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
-                      decoration: InputDecoration(
-                        labelText: '发送原始 RACE 帧 (Hex)',
-                        isDense: true,
-                        filled: true,
-                        fillColor: const Color(0xFF0B1120),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
+                      style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5, color: Color(0xFF1C1C1E)),
+                      decoration: _iosInputDecoration('发送原始 RACE 帧 (Hex)'),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -663,15 +498,14 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF070B14),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFF1E293B)),
+                  color: const Color(0xFFF2F2F7),
+                  borderRadius: BorderRadius.circular(14),
                 ),
                 child: ctrl.packetLogs.isEmpty
                     ? const Center(
                         child: Text(
                           '暂无 RACE 收发报文',
-                          style: TextStyle(fontSize: 12, color: Color(0xFF475569)),
+                          style: TextStyle(fontSize: 12, color: Color(0xFF8E8E93)),
                         ),
                       )
                     : ListView.builder(
@@ -689,7 +523,7 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
                               style: TextStyle(
                                 fontFamily: 'monospace',
                                 fontSize: 11,
-                                color: isTx ? const Color(0xFF38BDF8) : const Color(0xFF34D399),
+                                color: isTx ? const Color(0xFF007AFF) : const Color(0xFF1D8348),
                               ),
                             ),
                           );
@@ -710,17 +544,20 @@ class _LabSectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: const Color(0xFF111827),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: Color(0xFF1F2937)),
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: child,
-      ),
+      padding: const EdgeInsets.all(16),
+      child: child,
     );
   }
 }
