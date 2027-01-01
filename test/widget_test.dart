@@ -202,7 +202,7 @@ void main() {
   });
 
   testWidgets('App shell renders all four 1563E Pro3 studio tabs cleanly', (WidgetTester tester) async {
-    await tester.pumpWidget(const TigerPodsStudioApp());
+    await tester.pumpWidget(const FlyccProApp());
     await tester.pumpAndSettle();
 
     expect(find.text('悦虎工坊 Pro'), findsOneWidget);
