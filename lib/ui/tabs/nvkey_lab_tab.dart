@@ -557,7 +557,10 @@ class _LabSectionCard extends StatelessWidget {
         ],
       ),
       padding: const EdgeInsets.all(16),
-      child: child,
+      child: Material(
+        type: MaterialType.transparency,
+        child: child,
+      ),
     );
   }
 }
