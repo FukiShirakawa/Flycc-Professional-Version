@@ -1,8 +1,9 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../protocol/peq_engine.dart';
 import '../../state/studio_controller.dart';
+import '../widgets/liquid_glass.dart';
 import '../widgets/peq_curve_chart.dart';
 
 class PeqStudioTab extends StatefulWidget {
@@ -19,32 +20,60 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
 
   void _showImportDialog(BuildContext context) {
     final textCtrl = TextEditingController();
-    showDialog<void>(
+    showLiquidGlassDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('粘贴导入调音码 / JSON'),
-        content: TextField(
-          controller: textCtrl,
-          maxLines: 4,
-          decoration: const InputDecoration(
-            hintText: '粘贴 TP1:... 分享调音码或 JSON 内容',
-            border: OutlineInputBorder(),
-          ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '粘贴导入调音码 / JSON',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF1C1C1E),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: textCtrl,
+              maxLines: 4,
+              decoration: InputDecoration(
+                hintText: '粘贴 TP1:... 分享调音码或 JSON 内容',
+                filled: true,
+                fillColor: Colors.white.withValues(alpha: 0.9),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('取消'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: () {
+                    try {
+                      widget.ctrl.importEqCode(textCtrl.text);
+                      Navigator.pop(ctx);
+                    } catch (e) {
+                      widget.ctrl.showMessage('导入失败: $e', error: true);
+                    }
+                  },
+                  child: const Text('导入应用'),
+                ),
+              ],
+            ),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-          FilledButton(
-            onPressed: () {
-              try {
-                widget.ctrl.importEqCode(textCtrl.text);
-                Navigator.pop(ctx);
-              } catch (e) {
-                widget.ctrl.showMessage('导入失败: $e', error: true);
-              }
-            },
-            child: const Text('导入应用'),
-          ),
-        ],
       ),
     );
   }
@@ -57,39 +86,43 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
     final headroom = ctrl.currentHeadroomDb;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 118),
       children: [
         // Top Header & Hardware Unlock Explanation Banner
-        Container(
+        LiquidGlassCard(
+          tintColor: const Color(0xFFF0F7FF),
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                const Color(0xFF0EA5E9).withValues(alpha: 0.16),
-                const Color(0xFF6366F1).withValues(alpha: 0.14),
-              ],
-            ),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFF38BDF8).withValues(alpha: 0.35)),
-          ),
           child: Row(
             children: [
-              const Icon(Icons.graphic_eq_rounded, color: Color(0xFF22D3EE), size: 26),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF007AFF), Color(0xFF5856D6)],
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(Icons.graphic_eq_rounded, color: Colors.white, size: 22),
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      '1563E Pro3 底层 10 段参量均衡器 (PEQ 解锁版)',
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Colors.white),
+                      '1563E Pro3 底层 10 段参量均衡器 (PEQ)',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF1C1C1E),
+                      ),
                     ),
                     const SizedBox(height: 3),
                     Text(
                       ctrl.isConnected
-                          ? '已绕过官方 FlyCC 界面锁定：直通 RACE 0x0E03 DSP 实时试听 + 双耳闪存断电记忆'
+                          ? '已绕过官方 FlyCC 锁定：直通 RACE 0x0E03 DSP 实时试听 + 双耳闪存断电记忆'
                           : '可先自由绘制频响曲线，连接 1563E Pro3 后一键写入耳机 DSP 永久记忆',
-                      style: const TextStyle(fontSize: 11.5, color: Color(0xFFCBD5E1)),
+                      style: const TextStyle(fontSize: 11.5, color: Color(0xFF6C6C70)),
                     ),
                   ],
                 ),
@@ -100,43 +133,79 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
         const SizedBox(height: 12),
 
         // Interactive Frequency Response Curve Card
-        Container(
+        LiquidGlassCard(
           padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: const Color(0xFF111827),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: const Color(0xFF1F2937)),
-          ),
           child: Column(
             children: [
               Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF0F172A),
-                      borderRadius: BorderRadius.circular(8),
+                      color: const Color(0xFF007AFF).withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
                       '防削波余量: ${headroom.toStringAsFixed(1)} dB',
-                      style: const TextStyle(fontSize: 11, color: Color(0xFF38BDF8)),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF007AFF),
+                      ),
                     ),
                   ),
                   const Spacer(),
-                  TextButton.icon(
-                    onPressed: () => setState(() => _showQuickSliders = !_showQuickSliders),
-                    icon: Icon(_showQuickSliders ? Icons.tune_rounded : Icons.equalizer_rounded, size: 16),
-                    label: Text(_showQuickSliders ? '参量精调视图' : '10段推子总览'),
+                  LiquidPressEffect(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () => setState(() => _showQuickSliders = !_showQuickSliders),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      child: Row(
+                        children: [
+                          Icon(
+                            _showQuickSliders ? Icons.tune_rounded : Icons.equalizer_rounded,
+                            size: 16,
+                            color: const Color(0xFF007AFF),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            _showQuickSliders ? '参量精调' : '10段推子',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF007AFF),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  TextButton(
-                    onPressed: ctrl.resetFlatEq,
-                    child: const Text('归零 0dB'),
+                  LiquidPressEffect(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: ctrl.resetFlatEq,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      child: Text(
+                        '归零 0dB',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF6C6C70),
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),
-              SizedBox(
+              const SizedBox(height: 6),
+              Container(
                 height: 225,
                 width: double.infinity,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0F172A),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                clipBehavior: Clip.antiAlias,
                 child: PeqCurveChart(
                   bands: ctrl.eqBands,
                   selectedIndex: selectedIdx,
@@ -152,17 +221,16 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
                   },
                 ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               const Text(
                 '提示：可直接在曲线上按住圆点上下拖动增益 (dB)、左右拖动中心频点 (Hz)',
-                style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                style: TextStyle(fontSize: 11, color: Color(0xFF8E8E93)),
               ),
             ],
           ),
         ),
         const SizedBox(height: 12),
 
-        // Either Parametric Band Precision Editor OR 10-Band Vertical Fader Overview
         if (_showQuickSliders)
           _TenBandFaderOverview(ctrl: ctrl)
         else
@@ -175,24 +243,22 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
         const SizedBox(height: 12),
 
         // Hardware DSP Realtime Sync & Flash NVKEY Slot Persistence Card
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF111827),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: const Color(0xFF1F2937)),
-          ),
+        LiquidGlassCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  const Icon(Icons.save_rounded, size: 19, color: Color(0xFF34D399)),
+                  const Icon(Icons.save_rounded, size: 19, color: Color(0xFF34C759)),
                   const SizedBox(width: 8),
                   const Expanded(
                     child: Text(
                       '写入耳机硬件 DSP (断电记忆 · 跨设备生效)',
-                      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: Colors.white),
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF1C1C1E),
+                      ),
                     ),
                   ),
                   Switch.adaptive(
@@ -204,28 +270,56 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
                       if (v) ctrl.pushRealtimeEqNow();
                     },
                   ),
-                  const Text('边调边听', style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8))),
+                  const Text('边调边听', style: TextStyle(fontSize: 12, color: Color(0xFF6C6C70))),
                 ],
               ),
               const SizedBox(height: 10),
               Row(
                 children: [
-                  const Text('目标硬件槽位：', style: TextStyle(fontSize: 12.5, color: Color(0xFFCBD5E1))),
-                  const SizedBox(width: 8),
+                  const Text(
+                    '目标硬件槽位',
+                    style: TextStyle(fontSize: 13, color: Color(0xFF3A3A3C)),
+                  ),
+                  const SizedBox(width: 10),
                   Expanded(
-                    child: SegmentedButton<int>(
-                      segments: const [
-                        ButtonSegment(value: 1, label: Text('槽1')),
-                        ButtonSegment(value: 2, label: Text('槽2')),
-                        ButtonSegment(value: 3, label: Text('槽3')),
-                        ButtonSegment(value: 4, label: Text('槽4')),
-                      ],
-                      selected: {ctrl.targetFlashSlot},
-                      onSelectionChanged: (s) {
-                        ctrl.targetFlashSlot = s.first;
-                        // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-                        ctrl.notifyListeners();
-                      },
+                    child: Row(
+                      children: List.generate(4, (i) {
+                        final slot = i + 1;
+                        final active = ctrl.targetFlashSlot == slot;
+                        return Expanded(
+                          child: Padding(
+                            padding: EdgeInsets.only(left: i == 0 ? 0 : 6),
+                            child: LiquidPressEffect(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () {
+                                ctrl.targetFlashSlot = slot;
+                                // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+                                ctrl.notifyListeners();
+                              },
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 180),
+                                padding: const EdgeInsets.symmetric(vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: active
+                                      ? const Color(0xFF007AFF)
+                                      : const Color(0xFFF2F2F7),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Center(
+                                  child: Text(
+                                    '槽$slot',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                                      color: active ? Colors.white : const Color(0xFF3A3A3C),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
                     ),
                   ),
                 ],
@@ -234,25 +328,41 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
               Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: ctrl.pushRealtimeEqNow,
-                      icon: const Icon(Icons.hearing_rounded, size: 18),
-                      label: const Text('实时下发试听'),
+                    child: LiquidPressEffect(
+                      onTap: ctrl.pushRealtimeEqNow,
+                      child: AbsorbPointer(
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: () {},
+                            icon: const Icon(Icons.hearing_rounded, size: 17),
+                            label: const Text('实时试听'),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     flex: 2,
-                    child: FilledButton.icon(
-                      onPressed: ctrl.isSavingEqSlot ? null : ctrl.saveEqToEarbudFlash,
-                      icon: ctrl.isSavingEqSlot
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.bolt_rounded, size: 18),
-                      label: Text(ctrl.isSavingEqSlot ? '正在写入双耳闪存...' : '永久写入双耳 DSP 闪存'),
+                    child: LiquidPressEffect(
+                      onTap: ctrl.isSavingEqSlot ? null : ctrl.saveEqToEarbudFlash,
+                      child: AbsorbPointer(
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            onPressed: ctrl.isSavingEqSlot ? null : () {},
+                            icon: ctrl.isSavingEqSlot
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                  )
+                                : const Icon(Icons.bolt_rounded, size: 18),
+                            label: Text(ctrl.isSavingEqSlot ? '正在写入双耳闪存...' : '永久写入双耳 DSP'),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -263,24 +373,22 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
         const SizedBox(height: 12),
 
         // Curated Presets & Share/Import/Export
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF111827),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: const Color(0xFF1F2937)),
-          ),
+        LiquidGlassCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  const Icon(Icons.library_music_rounded, size: 19, color: Color(0xFF38BDF8)),
+                  const Icon(Icons.library_music_rounded, size: 19, color: Color(0xFF007AFF)),
                   const SizedBox(width: 8),
                   const Expanded(
                     child: Text(
-                      '1563E Pro3 声学靶向预设与导入导出',
-                      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: Colors.white),
+                      '1563E Pro3 声学靶向预设',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF1C1C1E),
+                      ),
                     ),
                   ),
                   IconButton(
@@ -288,56 +396,80 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
                     onPressed: () {
                       final code = ctrl.exportCurrentEqCode();
                       Clipboard.setData(ClipboardData(text: code));
-                      ctrl.showMessage('已复制 TP1 调音码到剪贴板，可分享或备份');
+                      ctrl.showMessage('已复制 TP1 调音码到剪贴板');
                     },
-                    icon: const Icon(Icons.copy_all_rounded, size: 20),
+                    icon: const Icon(Icons.copy_all_rounded, size: 20, color: Color(0xFF007AFF)),
                   ),
                   IconButton(
                     tooltip: '粘贴调音码',
                     onPressed: () => _showImportDialog(context),
-                    icon: const Icon(Icons.content_paste_go_rounded, size: 20),
+                    icon: const Icon(Icons.content_paste_go_rounded, size: 20, color: Color(0xFF007AFF)),
                   ),
                   IconButton(
                     tooltip: '导入 JSON 文件',
                     onPressed: ctrl.importEqJsonFile,
-                    icon: const Icon(Icons.file_open_rounded, size: 20),
+                    icon: const Icon(Icons.file_open_rounded, size: 20, color: Color(0xFF007AFF)),
                   ),
                   IconButton(
                     tooltip: '导出 JSON 文件',
                     onPressed: ctrl.exportEqJsonFile,
-                    icon: const Icon(Icons.download_rounded, size: 20),
+                    icon: const Icon(Icons.download_rounded, size: 20, color: Color(0xFF007AFF)),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               ...curatedEqPresets.map((p) {
                 final active = ctrl.activePresetId == p.id;
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  color: active ? const Color(0xFF1E293B) : const Color(0xFF0B1120),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(
-                      color: active ? const Color(0xFF38BDF8) : const Color(0xFF1E293B),
-                    ),
-                  ),
-                  child: ListTile(
-                    dense: true,
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: LiquidPressEffect(
+                    borderRadius: BorderRadius.circular(14),
                     onTap: () => ctrl.selectPreset(p),
-                    title: Text(
-                      p.name,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: active ? const Color(0xFF38BDF8) : Colors.white,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                      decoration: BoxDecoration(
+                        color: active
+                            ? const Color(0xFF007AFF).withValues(alpha: 0.1)
+                            : const Color(0xFFF2F2F7),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: active
+                              ? const Color(0xFF007AFF).withValues(alpha: 0.45)
+                              : Colors.transparent,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  p.name,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: active
+                                        ? const Color(0xFF007AFF)
+                                        : const Color(0xFF1C1C1E),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  p.subtitle,
+                                  style: const TextStyle(fontSize: 11.5, color: Color(0xFF8E8E93)),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            active ? Icons.check_circle_rounded : Icons.chevron_right_rounded,
+                            color: active ? const Color(0xFF007AFF) : const Color(0xFFC7C7CC),
+                          ),
+                        ],
                       ),
                     ),
-                    subtitle: Text(
-                      p.subtitle,
-                      style: const TextStyle(fontSize: 11.5, color: Color(0xFF94A3B8)),
-                    ),
-                    trailing: active
-                        ? const Icon(Icons.check_circle_rounded, color: Color(0xFF38BDF8))
-                        : const Icon(Icons.chevron_right_rounded, color: Color(0xFF475569)),
                   ),
                 );
               }),
@@ -362,13 +494,8 @@ class _ParametricBandEditor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return LiquidGlassCard(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFF111827),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFF1F2937)),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -383,14 +510,29 @@ class _ParametricBandEditor extends StatelessWidget {
                     : '${b.freq.round()}';
                 return Padding(
                   padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(
-                    selected: active,
-                    label: Text('B${i + 1} · $fLabel'),
-                    onSelected: (_) {
+                  child: LiquidPressEffect(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () {
                       ctrl.selectedBandIndex = i;
                       // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
                       ctrl.notifyListeners();
                     },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: active ? const Color(0xFF007AFF) : const Color(0xFFF2F2F7),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        'B${i + 1} · $fLabel',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                          color: active ? Colors.white : const Color(0xFF3A3A3C),
+                        ),
+                      ),
+                    ),
                   ),
                 );
               }),
@@ -400,21 +542,48 @@ class _ParametricBandEditor extends StatelessWidget {
           Row(
             children: [
               Text(
-                '频段 B${selectedIdx + 1} 参量控制',
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Colors.white),
+                '频段 B${selectedIdx + 1}',
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF1C1C1E),
+                ),
               ),
               const Spacer(),
-              SegmentedButton<BandFilterType>(
-                segments: const [
-                  ButtonSegment(value: BandFilterType.lowshelf, label: Text('低架')),
-                  ButtonSegment(value: BandFilterType.peaking, label: Text('峰值')),
-                  ButtonSegment(value: BandFilterType.highshelf, label: Text('高架')),
-                ],
-                selected: {band.type},
-                onSelectionChanged: (s) =>
-                    ctrl.updateBand(selectedIdx, band.copyWith(type: s.first)),
-              ),
-              const SizedBox(width: 8),
+              ...BandFilterType.values.map((t) {
+                final label = t == BandFilterType.lowshelf
+                    ? '低架'
+                    : t == BandFilterType.highshelf
+                        ? '高架'
+                        : '峰值';
+                final active = band.type == t;
+                return Padding(
+                  padding: const EdgeInsets.only(left: 4),
+                  child: LiquidPressEffect(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () => ctrl.updateBand(selectedIdx, band.copyWith(type: t)),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: active
+                            ? const Color(0xFF007AFF).withValues(alpha: 0.14)
+                            : const Color(0xFFF2F2F7),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                          color: active ? const Color(0xFF007AFF) : const Color(0xFF6C6C70),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }),
+              const SizedBox(width: 6),
               Switch.adaptive(
                 value: band.enabled,
                 onChanged: (v) => ctrl.updateBand(selectedIdx, band.copyWith(enabled: v)),
@@ -423,14 +592,13 @@ class _ParametricBandEditor extends StatelessWidget {
           ),
           const SizedBox(height: 8),
 
-          // Gain (-12..+12 dB)
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('增益 (Gain)', style: TextStyle(fontSize: 12.5, color: Color(0xFFCBD5E1))),
+              const Text('增益 (Gain)', style: TextStyle(fontSize: 12.5, color: Color(0xFF3A3A3C))),
               Text(
                 '${band.gain >= 0 ? "+" : ""}${band.gain.toStringAsFixed(1)} dB',
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF38BDF8)),
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF007AFF)),
               ),
             ],
           ),
@@ -445,14 +613,13 @@ class _ParametricBandEditor extends StatelessWidget {
             ),
           ),
 
-          // Frequency (logarithmic 20..20000 Hz)
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('中心频点 (Frequency)', style: TextStyle(fontSize: 12.5, color: Color(0xFFCBD5E1))),
+              const Text('中心频点 (Frequency)', style: TextStyle(fontSize: 12.5, color: Color(0xFF3A3A3C))),
               Text(
                 '${band.freq.round()} Hz',
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF38BDF8)),
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF007AFF)),
               ),
             ],
           ),
@@ -466,14 +633,13 @@ class _ParametricBandEditor extends StatelessWidget {
             ),
           ),
 
-          // Q Factor (0.30..10.00)
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('品质因数带宽 (Q 值 · 越大越窄)', style: TextStyle(fontSize: 12.5, color: Color(0xFFCBD5E1))),
+              const Text('品质因数带宽 (Q 值)', style: TextStyle(fontSize: 12.5, color: Color(0xFF3A3A3C))),
               Text(
                 band.q.toStringAsFixed(2),
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF38BDF8)),
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF007AFF)),
               ),
             ],
           ),
@@ -500,13 +666,8 @@ class _TenBandFaderOverview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return LiquidGlassCard(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
-      decoration: BoxDecoration(
-        color: const Color(0xFF111827),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFF1F2937)),
-      ),
       child: SizedBox(
         height: 220,
         child: Row(
@@ -520,7 +681,7 @@ class _TenBandFaderOverview extends StatelessWidget {
                 children: [
                   Text(
                     '${b.gain >= 0 ? "+" : ""}${b.gain.toStringAsFixed(1)}',
-                    style: const TextStyle(fontSize: 10, color: Color(0xFF38BDF8)),
+                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF007AFF)),
                   ),
                   Expanded(
                     child: RotatedBox(
@@ -536,7 +697,7 @@ class _TenBandFaderOverview extends StatelessWidget {
                       ),
                     ),
                   ),
-                  Text(fLabel, style: const TextStyle(fontSize: 10, color: Color(0xFF94A3B8))),
+                  Text(fLabel, style: const TextStyle(fontSize: 10, color: Color(0xFF8E8E93))),
                 ],
               ),
             );
