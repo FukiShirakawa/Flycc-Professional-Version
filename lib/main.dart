@@ -7,6 +7,7 @@ import 'ui/tabs/home_controls_tab.dart';
 import 'ui/tabs/nvkey_lab_tab.dart';
 import 'ui/tabs/ota_firmware_tab.dart';
 import 'ui/tabs/peq_studio_tab.dart';
+import 'ui/widgets/liquid_glass.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,11 +21,27 @@ class FlyccProApp extends StatefulWidget {
   State<FlyccProApp> createState() => _FlyccProAppState();
 }
 
-class _FlyccProAppState extends State<FlyccProApp> {
+class _FlyccProAppState extends State<FlyccProApp> with WidgetsBindingObserver {
   final StudioController _controller = StudioController();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 退出或切到后台时，若存在未点击“永久写入双耳 DSP”的试听 PEQ，自动恢复为修改前 EQ
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+      _controller.revertUncommittedEqOnExit();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _controller.revertUncommittedEqOnExit();
     _controller.dispose();
     super.dispose();
   }
@@ -191,6 +208,32 @@ class _StudioShellScreenState extends State<StudioShellScreen> {
                     ],
                   ),
                   actions: [
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 200),
+                      child: (ctrl.isConnected && _tabIndex == 0 && ctrl.hasPendingControls)
+                          ? Padding(
+                              key: const ValueKey('confirm_btn'),
+                              padding: const EdgeInsets.only(right: 8),
+                              child: FilledButton(
+                                onPressed: ctrl.commitPendingControls,
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFF007AFF),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                  minimumSize: const Size(0, 30),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                ),
+                                child: const Text(
+                                  '确定',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                            )
+                          : const SizedBox.shrink(key: ValueKey('confirm_empty')),
+                    ),
                     Padding(
                       padding: const EdgeInsets.only(right: 14),
                       child: AnimatedContainer(
@@ -219,9 +262,7 @@ class _StudioShellScreenState extends State<StudioShellScreen> {
                             ),
                             const SizedBox(width: 5),
                             Text(
-                              ctrl.isConnected
-                                  ? (info?.projectCode ?? info?.chipName ?? '已连接')
-                                  : '未连接',
+                              ctrl.isConnected ? '已连接' : '未连接',
                               style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
@@ -329,69 +370,32 @@ class _StudioShellScreenState extends State<StudioShellScreen> {
               ),
             ],
           ),
-          // iOS 26 液态玻璃浮动底部导航栏（SafeArea 适配 iOS Home 条与安卓手势/三键导航）
-          bottomNavigationBar: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(28),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.8),
-                      borderRadius: BorderRadius.circular(28),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.92),
-                        width: 1.0,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.08),
-                          blurRadius: 24,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: NavigationBar(
-                      height: 64,
-                      backgroundColor: Colors.transparent,
-                      elevation: 0,
-                      indicatorColor: const Color(0xFF007AFF).withValues(alpha: 0.14),
-                      indicatorShape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      selectedIndex: _tabIndex,
-                      onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
-                      labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-                      destinations: const [
-                        NavigationDestination(
-                          icon: Icon(Icons.headphones_outlined, color: Color(0xFF8E8E93)),
-                          selectedIcon: Icon(Icons.headphones_rounded, color: Color(0xFF007AFF)),
-                          label: '耳机控制',
-                        ),
-                        NavigationDestination(
-                          icon: Icon(Icons.equalizer_outlined, color: Color(0xFF8E8E93)),
-                          selectedIcon: Icon(Icons.equalizer_rounded, color: Color(0xFF007AFF)),
-                          label: '10段 PEQ',
-                        ),
-                        NavigationDestination(
-                          icon: Icon(Icons.system_update_alt_outlined, color: Color(0xFF8E8E93)),
-                          selectedIcon: Icon(Icons.system_update_alt_rounded, color: Color(0xFF007AFF)),
-                          label: '自制 OTA',
-                        ),
-                        NavigationDestination(
-                          icon: Icon(Icons.memory_outlined, color: Color(0xFF8E8E93)),
-                          selectedIcon: Icon(Icons.memory_rounded, color: Color(0xFF007AFF)),
-                          label: '底层实验室',
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+          // iOS 26 / LSPosed 跨平台虹彩液态玻璃折射 Dock（Android & iOS 均原生支持）
+          bottomNavigationBar: LiquidGlassDock(
+            selectedIndex: _tabIndex,
+            onSelected: (idx) => setState(() => _tabIndex = idx),
+            items: const [
+              LiquidDockItem(
+                icon: Icons.headphones_outlined,
+                selectedIcon: Icons.headphones_rounded,
+                label: '耳机控制',
               ),
-            ),
+              LiquidDockItem(
+                icon: Icons.equalizer_outlined,
+                selectedIcon: Icons.equalizer_rounded,
+                label: '10段 PEQ',
+              ),
+              LiquidDockItem(
+                icon: Icons.system_update_alt_outlined,
+                selectedIcon: Icons.system_update_alt_rounded,
+                label: '自制 OTA',
+              ),
+              LiquidDockItem(
+                icon: Icons.memory_outlined,
+                selectedIcon: Icons.memory_rounded,
+                label: '底层实验室',
+              ),
+            ],
           ),
         );
       },
