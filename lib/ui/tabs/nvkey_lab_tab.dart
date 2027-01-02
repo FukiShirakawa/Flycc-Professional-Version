@@ -324,16 +324,31 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
                       ? null
                       : () async {
                           try {
+                            final targetMain = _snMainCtrl.text.trim().toUpperCase();
                             final res = await ctrl.yfy!.updateIdentitySerials(
                               mainSerial: _snMainCtrl.text,
                               leftSerial: _snLeftCtrl.text,
                               rightSerial: _snRightCtrl.text,
                               modelNumber: _modelCtrl.text,
                             );
+                            await Future.delayed(const Duration(milliseconds: 220));
                             await ctrl.refreshDeviceState();
-                            ctrl.showMessage(
-                              '三码序列号与型号已写入双耳 NVKEY (${res.partnerSynced ? "左右双耳已同步" : "主耳已更新"})',
-                            );
+                            final readMain = (ctrl.deviceInfo?.serialMain ?? '').trim().toUpperCase();
+                            if (!res.ok) {
+                              ctrl.showMessage(
+                                '耳机拒绝了部分 NVKEY 写入（当前回读: ${readMain.isEmpty ? "空" : readMain}）',
+                                error: true,
+                              );
+                            } else if (targetMain.isNotEmpty && readMain.isNotEmpty && readMain != targetMain) {
+                              ctrl.showMessage(
+                                '序列号写入未生效：写入 $targetMain，回读仍为 $readMain',
+                                error: true,
+                              );
+                            } else {
+                              ctrl.showMessage(
+                                '已核验写入成功 (${res.partnerSynced ? "双耳同步" : "主耳已更新"})。请在 iPhone 蓝牙「忽略此设备」并双耳入仓重开盖配对以刷新缓存',
+                              );
+                            }
                           } catch (e) {
                             ctrl.showMessage('$e', error: true);
                           }
