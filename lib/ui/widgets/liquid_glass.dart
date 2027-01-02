@@ -1,4 +1,8 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'dart:ui';
+
+import 'package:flutter/rendering.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -229,6 +233,11 @@ class _LiquidGlassDockState extends State<LiquidGlassDock>
     with TickerProviderStateMixin {
   late final AnimationController _posCtrl;
   late final AnimationController _lensCtrl;
+  final GlobalKey _blueRowKey = GlobalKey();
+  ui.Image? _blueRowImage;
+  double _lastCaptureWidth = 0;
+  double _lastPixelRatio = 2.0;
+  bool _capturing = false;
   bool _isDragging = false;
   double _dragPos = 0.0;
 
@@ -243,8 +252,8 @@ class _LiquidGlassDockState extends State<LiquidGlassDock>
     );
     _lensCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 160),
-      reverseDuration: const Duration(milliseconds: 320),
+      duration: const Duration(milliseconds: 140),
+      reverseDuration: const Duration(milliseconds: 280),
       value: 0.0,
     );
   }
@@ -252,9 +261,48 @@ class _LiquidGlassDockState extends State<LiquidGlassDock>
   @override
   void didUpdateWidget(covariant LiquidGlassDock oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.items.length != widget.items.length) {
+      _blueRowImage?.dispose();
+      _blueRowImage = null;
+    }
     if (!_isDragging && oldWidget.selectedIndex != widget.selectedIndex) {
       _animateTo(widget.selectedIndex);
     }
+  }
+
+  void _scheduleBlueRowCapture(double barWidth, double dpr) {
+    if (_capturing) return;
+    if (_blueRowImage != null &&
+        (_lastCaptureWidth - barWidth).abs() < 0.5 &&
+        (_lastPixelRatio - dpr).abs() < 0.05) {
+      return;
+    }
+    _lastCaptureWidth = barWidth;
+    _lastPixelRatio = dpr;
+    _capturing = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        final ctx = _blueRowKey.currentContext;
+        if (ctx == null) return;
+        final ro = ctx.findRenderObject();
+        if (ro is! RenderRepaintBoundary || !ro.hasSize) return;
+        final ratio = dpr.clamp(1.5, 3.0);
+        final img = await ro.toImage(pixelRatio: ratio);
+        if (!mounted) {
+          img.dispose();
+          return;
+        }
+        final old = _blueRowImage;
+        setState(() {
+          _blueRowImage = img;
+        });
+        old?.dispose();
+      } catch (_) {
+        // Fallback smoothly to non-mesh magnified layer if snapshot fails
+      } finally {
+        _capturing = false;
+      }
+    });
   }
 
   void _animateTo(int index) {
@@ -266,20 +314,104 @@ class _LiquidGlassDockState extends State<LiquidGlassDock>
     _posCtrl.animateTo(
       index.toDouble(),
       curve: Curves.easeOutBack,
-      duration: const Duration(milliseconds: 380),
+      duration: const Duration(milliseconds: 360),
     );
   }
 
   @override
   void dispose() {
+    _blueRowImage?.dispose();
     _posCtrl.dispose();
     _lensCtrl.dispose();
     super.dispose();
   }
 
+  Widget _buildTabRow({
+    required double innerPad,
+    required bool forceBlue,
+    required double pos,
+    required double lens,
+    required bool interactive,
+  }) {
+    final count = widget.items.length;
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: innerPad),
+      child: Row(
+        children: List.generate(count, (i) {
+          final item = widget.items[i];
+          final dist = (pos - i).abs().clamp(0.0, 1.0);
+          final proximity = 1.0 - dist;
+          final isSelected = widget.selectedIndex == i && !_isDragging;
+          final useBlue = forceBlue || (!isSelected && false);
+          final iconColor = useBlue
+              ? const Color(0xFF007AFF)
+              : Color.lerp(
+                  const Color(0xFF1C1C1E),
+                  const Color(0xFF007AFF),
+                  (isSelected && lens < 0.05) ? 1.0 : 0.0,
+                )!;
+          // 拖动透镜经过时隐藏底层黑字，避免与折射蓝字重影
+          final baseOpacity = forceBlue
+              ? 1.0
+              : (lens > 0.02 ? (1.0 - (proximity * lens * 1.15).clamp(0.0, 0.92)) : 1.0);
+
+          final content = Opacity(
+            opacity: baseOpacity,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  (forceBlue || isSelected || proximity > 0.5)
+                      ? item.selectedIcon
+                      : item.icon,
+                  size: 22,
+                  color: iconColor,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  item.label,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: (forceBlue || isSelected || proximity > 0.45)
+                        ? FontWeight.w600
+                        : FontWeight.w500,
+                    color: iconColor,
+                  ),
+                ),
+              ],
+            ),
+          );
+
+          return Expanded(
+            child: interactive
+                ? Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(28),
+                      splashColor: Colors.transparent,
+                      highlightColor: Colors.transparent,
+                      onTap: () {
+                        if (widget.selectedIndex != i) {
+                          widget.onSelected(i);
+                        }
+                        _animateTo(i);
+                      },
+                      child: content,
+                    ),
+                  )
+                : content,
+          );
+        }),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final count = widget.items.length;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
     return SafeArea(
       top: false,
       child: Padding(
@@ -291,6 +423,8 @@ class _LiquidGlassDockState extends State<LiquidGlassDock>
             const innerPad = 4.0;
             final usableWidth = barWidth - innerPad * 2;
             final itemWidth = usableWidth / count;
+
+            _scheduleBlueRowCapture(barWidth, dpr);
 
             return GestureDetector(
               behavior: HitTestBehavior.translucent,
@@ -318,7 +452,7 @@ class _LiquidGlassDockState extends State<LiquidGlassDock>
                     .animateTo(
                       target.toDouble(),
                       curve: Curves.easeOutBack,
-                      duration: const Duration(milliseconds: 360),
+                      duration: const Duration(milliseconds: 340),
                     )
                     .then((_) {
                   if (mounted && !_isDragging) {
@@ -339,24 +473,45 @@ class _LiquidGlassDockState extends State<LiquidGlassDock>
                 builder: (context, _) {
                   final pos = _posCtrl.value.clamp(0.0, (count - 1).toDouble());
                   final lens = _lensCtrl.value;
-                  // 动态/拖动时透镜放大鼓起，静止时贴合胶囊（图六）
-                  final lensScaleX = 1.0 + lens * 0.18;
-                  final lensScaleY = 1.0 + lens * 0.36;
+                  // 复刻 LSPosed 透镜：静止时贴合胶囊（图六），拖动时向外鼓起并超出底栏上下边（图五）
+                  final lensW = itemWidth * (1.0 + lens * 0.22);
+                  final lensH = (barHeight - innerPad * 2) * (1.0 + lens * 0.42);
                   final pillCenterX = innerPad + (pos + 0.5) * itemWidth;
+                  final lensLeft = pillCenterX - lensW / 2;
+                  final lensTop = (barHeight - lensH) / 2;
 
                   return SizedBox(
                     height: barHeight,
                     child: Stack(
                       clipBehavior: Clip.none,
                       children: [
-                        // 底层纯白半透毛玻璃外胶囊（图六）
+                        // 0. 被外胶囊遮挡但正常光栅化的高亮蓝色图标层，用于真实光学凸透镜网格折射采样
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: RepaintBoundary(
+                              key: _blueRowKey,
+                              child: SizedBox(
+                                width: barWidth,
+                                height: barHeight,
+                                child: _buildTabRow(
+                                  innerPad: innerPad,
+                                  forceBlue: true,
+                                  pos: pos,
+                                  lens: lens,
+                                  interactive: false,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        // 1. 底层纯白半透毛玻璃外胶囊（图六）
                         Positioned.fill(
                           child: Container(
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(32),
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.06),
+                                  color: Colors.black.withValues(alpha: 0.065),
                                   blurRadius: 22,
                                   offset: const Offset(0, 8),
                                 ),
@@ -373,7 +528,7 @@ class _LiquidGlassDockState extends State<LiquidGlassDock>
                                 filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
                                 child: Container(
                                   decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.88),
+                                    color: Colors.white.withValues(alpha: 0.90),
                                     borderRadius: BorderRadius.circular(32),
                                     border: Border.all(
                                       color: Colors.white.withValues(alpha: 0.96),
@@ -385,85 +540,53 @@ class _LiquidGlassDockState extends State<LiquidGlassDock>
                             ),
                           ),
                         ),
-                        // 选中态底胶囊：静止为图六浅灰 #EBEBEF，动态为图五清透虹彩液态透镜
-                        Positioned(
-                          left: pillCenterX - (itemWidth * lensScaleX) / 2,
-                          top: (barHeight - (barHeight - innerPad * 2) * lensScaleY) / 2,
-                          width: itemWidth * lensScaleX,
-                          height: (barHeight - innerPad * 2) * lensScaleY,
-                          child: IgnorePointer(
-                            child: CustomPaint(
-                              painter: _AppleLiquidLensPainter(
-                                activeStrength: lens,
+                        // 2. 静止态浅灰 #EBEBEF 胶囊（图六）
+                        if (lens < 0.98)
+                          Positioned(
+                            left: pillCenterX - itemWidth / 2,
+                            top: innerPad,
+                            width: itemWidth,
+                            height: barHeight - innerPad * 2,
+                            child: IgnorePointer(
+                              child: Opacity(
+                                opacity: (1.0 - lens).clamp(0.0, 1.0),
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEBEBEF),
+                                    borderRadius: BorderRadius.circular(28),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        // 图标与文字层
+                        // 3. 底层图标与文字层（被透镜经过的部分会淡出避免重影）
                         Positioned.fill(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: innerPad),
-                            child: Row(
-                              children: List.generate(count, (i) {
-                                final item = widget.items[i];
-                                final dist = (pos - i).abs().clamp(0.0, 1.0);
-                                final proximity = 1.0 - dist;
-                                final active = widget.selectedIndex == i && !_isDragging;
-                                final iconColor = Color.lerp(
-                                  const Color(0xFF1C1C1E),
-                                  const Color(0xFF007AFF),
-                                  proximity,
-                                )!;
-                                final scale = 1.0 + proximity * (0.04 + lens * 0.16);
-
-                                return Expanded(
-                                  child: Material(
-                                    type: MaterialType.transparency,
-                                    child: InkWell(
-                                      borderRadius: BorderRadius.circular(28),
-                                      splashColor: Colors.transparent,
-                                      highlightColor: Colors.transparent,
-                                      onTap: () {
-                                        if (widget.selectedIndex != i) {
-                                          widget.onSelected(i);
-                                        }
-                                        _animateTo(i);
-                                      },
-                                      child: Transform.scale(
-                                        scale: scale,
-                                        child: Column(
-                                          mainAxisAlignment: MainAxisAlignment.center,
-                                          children: [
-                                            Icon(
-                                              (active || proximity > 0.5)
-                                                  ? item.selectedIcon
-                                                  : item.icon,
-                                              size: 22,
-                                              color: iconColor,
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              item.label,
-                                              maxLines: 1,
-                                              softWrap: false,
-                                              style: TextStyle(
-                                                fontSize: 10.5,
-                                                fontWeight: proximity > 0.45
-                                                    ? FontWeight.w600
-                                                    : FontWeight.w500,
-                                                color: iconColor,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              }),
-                            ),
+                          child: _buildTabRow(
+                            innerPad: innerPad,
+                            forceBlue: false,
+                            pos: pos,
+                            lens: lens,
+                            interactive: true,
                           ),
                         ),
+                        // 4. 动态真实折射光学透镜层（复刻图五 LSPosed 凸透镜边缘弯曲效果）
+                        if (lens > 0.01)
+                          Positioned(
+                            left: lensLeft,
+                            top: lensTop,
+                            width: lensW,
+                            height: lensH,
+                            child: IgnorePointer(
+                              child: CustomPaint(
+                                painter: _RefractiveLiquidLensPainter(
+                                  sourceImage: _blueRowImage,
+                                  barSize: Size(barWidth, barHeight),
+                                  lensRect: Rect.fromLTWH(lensLeft, lensTop, lensW, lensH),
+                                  activeStrength: lens,
+                                ),
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   );
@@ -477,10 +600,19 @@ class _LiquidGlassDockState extends State<LiquidGlassDock>
   }
 }
 
-class _AppleLiquidLensPainter extends CustomPainter {
+/// 真实球面/液滴凸透镜网格折射绘制器（Android Impeller/Skia & iOS 原生支持）
+class _RefractiveLiquidLensPainter extends CustomPainter {
+  final ui.Image? sourceImage;
+  final Size barSize;
+  final Rect lensRect;
   final double activeStrength;
 
-  _AppleLiquidLensPainter({required this.activeStrength});
+  _RefractiveLiquidLensPainter({
+    required this.sourceImage,
+    required this.barSize,
+    required this.lensRect,
+    required this.activeStrength,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -490,121 +622,158 @@ class _AppleLiquidLensPainter extends CustomPainter {
       Radius.circular(size.height / 2),
     );
 
-    // 1. 静止态（图六）：极简浅灰 #EBEBEF 平滑椭圆，无多余阴影或色边
-    if (activeStrength < 0.01) {
-      final idlePaint = Paint()..color = const Color(0xFFEBEBEF);
-      canvas.drawRRect(rrect, idlePaint);
-      return;
-    }
-
-    // 2. 动态态柔和外投影
+    // 1. 柔和悬浮外投影（凸显透镜抬起于底栏之上）
     final shadowPaint = Paint()
       ..color = Colors.black.withValues(alpha: 0.14 * activeStrength)
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, 10 + activeStrength * 10);
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, 8 + activeStrength * 10);
     canvas.drawRRect(rrect.shift(Offset(0, 3 * activeStrength)), shadowPaint);
 
-    // 3. 透镜本体：从 #EBEBEF 平滑过渡为高透光学白玻璃（图五）
-    final bodyPaint = Paint()
+    // 2. 清透玻璃底衬
+    final glassBasePaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         colors: [
-          Color.lerp(
-            const Color(0xFFEBEBEF),
-            Colors.white.withValues(alpha: 0.86),
-            activeStrength,
-          )!,
-          Color.lerp(
-            const Color(0xFFEBEBEF),
-            Colors.white.withValues(alpha: 0.24),
-            activeStrength,
-          )!,
-          Color.lerp(
-            const Color(0xFFEBEBEF),
-            const Color(0xFFF0F9FF).withValues(alpha: 0.56),
-            activeStrength,
-          )!,
+          Colors.white.withValues(alpha: 0.78 * activeStrength),
+          Colors.white.withValues(alpha: 0.42 * activeStrength),
+          const Color(0xFFF3F4F6).withValues(alpha: 0.68 * activeStrength),
         ],
       ).createShader(rect);
-    canvas.drawRRect(rrect, bodyPaint);
+    canvas.drawRRect(rrect, glassBasePaint);
 
-    // 4. 内部光学色散光晕（复刻图五：青 / 蓝 / 粉紫 / 顶部镜面高光）
+    // 3. 真实凸透镜像素网格折射（复刻 LSPosed 边缘文字鱼眼弯折）
+    final img = sourceImage;
     canvas.save();
     canvas.clipRRect(rrect);
 
-    final leftDispersion = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.centerLeft,
-        end: Alignment.centerRight,
-        colors: [
-          const Color(0xFF00E5FF).withValues(alpha: 0.62 * activeStrength),
-          const Color(0xFF2563EB).withValues(alpha: 0.36 * activeStrength),
-          Colors.transparent,
-        ],
-        stops: const [0.0, 0.18, 0.45],
-      ).createShader(rect);
-    canvas.drawRRect(rrect, leftDispersion);
+    if (img != null) {
+      final scaleX = img.width / barSize.width;
+      final scaleY = img.height / barSize.height;
+      const cols = 24;
+      const rows = 12;
 
-    final rightDispersion = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.centerRight,
-        end: Alignment.centerLeft,
-        colors: [
-          const Color(0xFFE879F9).withValues(alpha: 0.48 * activeStrength),
-          const Color(0xFF38BDF8).withValues(alpha: 0.34 * activeStrength),
-          Colors.transparent,
-        ],
-        stops: const [0.0, 0.18, 0.45],
-      ).createShader(rect);
-    canvas.drawRRect(rrect, rightDispersion);
+      final positions = <Offset>[];
+      final texCoords = <Offset>[];
+      final indices = <int>[];
 
-    // 底部轻微暖黄/青绿折射反光
-    final bottomCaustic = Paint()
+      final cx = lensRect.center.dx;
+      final cy = lensRect.center.dy;
+      final halfW = size.width / 2;
+      final halfH = size.height / 2;
+
+      // 中心微放大 + 边缘径向折射畸变（越靠近弧边弯折越明显）
+      final zoom = 1.0 + 0.14 * activeStrength;
+
+      for (int row = 0; row <= rows; row++) {
+        final v = row / rows;
+        final ny = v * 2.0 - 1.0; // -1..1
+        for (int col = 0; col <= cols; col++) {
+          final u = col / cols;
+          final nx = u * 2.0 - 1.0; // -1..1
+
+          final lx = u * size.width;
+          final ly = v * size.height;
+          positions.add(Offset(lx, ly));
+
+          // 胶囊归一化距离（让左右圆弧与上下边界自然产生液滴弯曲）
+          final r2 = (nx * nx * 0.72) + (ny * ny);
+          final r = math.sqrt(r2).clamp(0.0, 1.4);
+
+          // 球面透镜折射公式：中心轻微放大，边缘向内压缩采样（视觉呈现文字向外膨出弯曲）
+          final edgeWarp = 1.0 - math.pow(r.clamp(0.0, 1.05), 2.3).toDouble() * 0.34 * activeStrength;
+          final sxLogical = cx + (nx * halfW / zoom) * edgeWarp;
+          final syLogical = cy + (ny * halfH / zoom) * edgeWarp;
+
+          final tx = (sxLogical * scaleX).clamp(0.0, (img.width - 1).toDouble());
+          final ty = (syLogical * scaleY).clamp(0.0, (img.height - 1).toDouble());
+          texCoords.add(Offset(tx, ty));
+        }
+      }
+
+      for (int row = 0; row < rows; row++) {
+        for (int col = 0; col < cols; col++) {
+          final a = row * (cols + 1) + col;
+          final b = a + 1;
+          final c = a + (cols + 1);
+          final d = c + 1;
+          indices.addAll([a, b, c, b, d, c]);
+        }
+      }
+
+      final vertices = ui.Vertices(
+        ui.VertexMode.triangles,
+        positions,
+        textureCoordinates: texCoords,
+        indices: indices,
+      );
+
+      final imgPaint = Paint()
+        ..filterQuality = FilterQuality.high
+        ..shader = ui.ImageShader(
+          img,
+          TileMode.clamp,
+          TileMode.clamp,
+          Matrix4.identity().storage,
+        );
+
+      canvas.drawVertices(vertices, BlendMode.srcOver, imgPaint);
+    }
+
+    // 4. 极克制的真实光学高光（顶部弧形白光 + 底部微弱反光 + 极浅边缘折射色）
+    final topSpecular = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Colors.white.withValues(alpha: 0.72 * activeStrength),
+          Colors.white.withValues(alpha: 0.0),
+        ],
+        stops: const [0.0, 0.34],
+      ).createShader(rect);
+    canvas.drawRRect(rrect, topSpecular);
+
+    final bottomEdgeShade = Paint()
       ..shader = LinearGradient(
         begin: Alignment.bottomCenter,
         end: Alignment.topCenter,
         colors: [
-          const Color(0xFF93C5FD).withValues(alpha: 0.38 * activeStrength),
+          Colors.black.withValues(alpha: 0.055 * activeStrength),
           Colors.transparent,
         ],
-        stops: const [0.0, 0.28],
+        stops: const [0.0, 0.22],
       ).createShader(rect);
-    canvas.drawRRect(rrect, bottomCaustic);
+    canvas.drawRRect(rrect, bottomEdgeShade);
 
-    // 顶部锐利镜面弧光
-    final topSpec = Paint()
+    // 仅在极窄边缘做微弱青蓝玻璃折射，杜绝夸张彩虹边
+    final subtleDispersion = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
       ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
         colors: [
-          Colors.white.withValues(alpha: 0.94 * activeStrength),
-          Colors.white.withValues(alpha: 0.0),
+          Colors.white.withValues(alpha: 0.92 * activeStrength),
+          const Color(0xFFBAE6FD).withValues(alpha: 0.45 * activeStrength),
+          Colors.white.withValues(alpha: 0.85 * activeStrength),
+          const Color(0xFFE0E7FF).withValues(alpha: 0.40 * activeStrength),
         ],
-        stops: const [0.0, 0.32],
       ).createShader(rect);
-    canvas.drawRRect(rrect, topSpec);
+    canvas.drawRRect(rrect.deflate(0.8), subtleDispersion);
 
     canvas.restore();
 
-    // 5. 高反差外缘虹彩折射描边（图五核心特征）
-    final rimPaint = Paint()
+    // 5. 外缘 0.75px 锐利玻璃倒角描边
+    final outerBevel = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6 + activeStrength * 1.8
-      ..shader = SweepGradient(
-        colors: [
-          Colors.white.withValues(alpha: 0.95),
-          const Color(0xFF22D3EE).withValues(alpha: 0.85 * activeStrength),
-          const Color(0xFF3B82F6).withValues(alpha: 0.72 * activeStrength),
-          const Color(0xFFD946EF).withValues(alpha: 0.70 * activeStrength),
-          const Color(0xFFFDE047).withValues(alpha: 0.45 * activeStrength),
-          Colors.white.withValues(alpha: 0.95),
-        ],
-      ).createShader(rect);
-    canvas.drawRRect(rrect.deflate(0.8), rimPaint);
+      ..strokeWidth = 0.8
+      ..color = Colors.black.withValues(alpha: 0.09 * activeStrength);
+    canvas.drawRRect(rrect.deflate(0.4), outerBevel);
   }
 
   @override
-  bool shouldRepaint(covariant _AppleLiquidLensPainter oldDelegate) =>
+  bool shouldRepaint(covariant _RefractiveLiquidLensPainter oldDelegate) =>
+      oldDelegate.sourceImage != sourceImage ||
+      oldDelegate.lensRect != lensRect ||
       oldDelegate.activeStrength != activeStrength;
 }
 
