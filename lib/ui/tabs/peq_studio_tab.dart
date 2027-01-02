@@ -474,16 +474,29 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
               Builder(
                 builder: (ctx) {
                   final slot = ctrl.targetFlashSlot;
-                  final rec = ctrl.getSlotRecord(slot);
+                  final hw = ctrl.getHardwareSlot(slot);
                   final matched = ctrl.getSlotMatchedPreset(slot);
-                  final display = matched?.name ?? (rec != null ? '其他' : '暂未记录（写入后自动识别）');
+                  final hasData = hw != null && !hw.isEmpty;
+                  final display = !ctrl.isConnected
+                      ? '未连接耳机（连接后自动读取硬件槽位）'
+                      : hw == null
+                          ? (ctrl.isReadingHardwareSlots ? '正在读取耳机硬件槽位...' : '点击右侧刷新读取耳机槽位')
+                          : hw.isEmpty
+                              ? '空槽位'
+                              : (matched?.name ?? '未知');
+                  final codeToShow = hw?.tp1Code ?? ctrl.getSlotTp1Code(slot);
                   return LiquidPressEffect(
                     borderRadius: BorderRadius.circular(12),
                     onTap: () {
+                      if (!ctrl.isConnected) return;
+                      if (hw == null) {
+                        ctrl.refreshHardwareEqSlots();
+                        return;
+                      }
                       if (matched != null) {
                         _scrollToPreset(matched.id);
-                      } else if (rec != null) {
-                        _showSlotTp1Popup(ctx, slot, rec.tp1Code);
+                      } else if (hasData) {
+                        _showSlotTp1Popup(ctx, slot, codeToShow);
                       }
                     },
                     child: Container(
@@ -498,7 +511,7 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
                           Icon(
                             matched != null
                                 ? Icons.library_music_rounded
-                                : rec != null
+                                : hasData
                                     ? Icons.code_rounded
                                     : Icons.info_outline_rounded,
                             size: 15,
@@ -517,13 +530,28 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
                               ),
                             ),
                           ),
-                          if (matched != null || rec != null)
+                          if (ctrl.isConnected && ctrl.isReadingHardwareSlots)
+                            const SizedBox(
+                              width: 13,
+                              height: 13,
+                              child: CircularProgressIndicator(strokeWidth: 1.8),
+                            )
+                          else if (matched != null || hasData)
                             Icon(
                               matched != null
                                   ? Icons.arrow_downward_rounded
                                   : Icons.unfold_more_rounded,
                               size: 15,
                               color: const Color(0xFF007AFF),
+                            )
+                          else if (ctrl.isConnected)
+                            GestureDetector(
+                              onTap: ctrl.refreshHardwareEqSlots,
+                              child: const Icon(
+                                Icons.refresh_rounded,
+                                size: 16,
+                                color: Color(0xFF007AFF),
+                              ),
                             ),
                         ],
                       ),
