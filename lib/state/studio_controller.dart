@@ -10,6 +10,24 @@ import '../protocol/peq_engine.dart';
 import '../protocol/race_protocol.dart';
 import '../protocol/yfy_controller.dart';
 
+class StudioEqPresetItem {
+  final String id;
+  final String name;
+  final String subtitle;
+  final bool isCustom;
+  final EqPreset? builtIn;
+  final List<EqBand>? customBands;
+
+  const StudioEqPresetItem({
+    required this.id,
+    required this.name,
+    required this.subtitle,
+    this.isCustom = false,
+    this.builtIn,
+    this.customBands,
+  });
+}
+
 class StudioController extends ChangeNotifier {
   // Platform & Bluetooth scan state
   String platformName = 'android';
@@ -45,6 +63,58 @@ class StudioController extends ChangeNotifier {
   // 10-Band Parametric EQ state
   List<EqBand> eqBands = createBandsFromPreset(curatedEqPresets.first);
   String activePresetId = curatedEqPresets.first.id;
+  final Set<String> _deletedPresetIds = {};
+  final List<StudioEqPresetItem> _customPresets = [];
+  int _customPresetCounter = 0;
+
+  // PEQ 退出自动回滚快照：未点击“永久写入双耳 DSP”前，退出软件自动恢复到试听前 EQ
+  List<EqBand>? _eqSnapshotBeforePreview;
+  bool _hasUncommittedEqPreview = false;
+
+  // 耳机控制页（图七）待提交修改：仅在有修改时显示右上角“确定”按钮
+  final Map<int, int> _pendingSettings = {};
+  AncMode? _pendingAncMode;
+  HeadTrackingMode? _pendingSpatialMode;
+
+  bool get hasPendingControls =>
+      _pendingSettings.isNotEmpty ||
+      _pendingAncMode != null ||
+      _pendingSpatialMode != null;
+
+  /// 根据已连接耳机芯片自动识别是否支持真实空间音频（陀螺仪头部追踪）
+  bool get supportsSpatialAudio {
+    final info = deviceInfo;
+    if (info == null) return false;
+    final chip = info.chipName.toUpperCase();
+    // 1563E / 1562E 无硬件陀螺仪，隐藏空间音频与头部动作功能
+    if (chip.contains('1563E') || (chip.contains('1562E') && !chip.contains('1562AE'))) {
+      return false;
+    }
+    return true;
+  }
+
+  /// 是否支持头部动作接听/拒接来电（依赖陀螺仪）
+  bool get supportsHeadGestures => supportsSpatialAudio;
+
+  List<StudioEqPresetItem> get visiblePresets {
+    final list = <StudioEqPresetItem>[];
+    for (final p in curatedEqPresets) {
+      if (!_deletedPresetIds.contains(p.id)) {
+        list.add(StudioEqPresetItem(
+          id: p.id,
+          name: p.name,
+          subtitle: p.subtitle,
+          builtIn: p,
+        ));
+      }
+    }
+    list.addAll(_customPresets);
+    return list;
+  }
+
+  String nextCustomPresetName() {
+    return '自定义预设${_customPresetCounter + 1}';
+  }
   int selectedBandIndex = 0;
   int targetFlashSlot = 1; // 1..4
   bool liveRealtimePreview = true;
@@ -292,6 +362,11 @@ class StudioController extends ChangeNotifier {
     a2dpGameMs = null;
     activeHardwareEqGroup = null;
     pendingCommitFn = null;
+    _pendingSettings.clear();
+    _pendingAncMode = null;
+    _pendingSpatialMode = null;
+    _eqSnapshotBeforePreview = null;
+    _hasUncommittedEqPreview = false;
     if (!silent) {
       showMessage('已断开耳机连接');
     } else {
@@ -330,6 +405,25 @@ class StudioController extends ChangeNotifier {
     bool adaptiveAnc = s.adaptiveAnc;
     bool vividTransparency = s.vividTransparency;
     bool windNoiseReduction = s.windNoiseReduction;
+    int windSensitivity = s.windSensitivity;
+    int ancScene = s.ancScene;
+    bool empEnabled = s.empEnabled;
+    bool gameMode = s.gameMode;
+    int pressL = s.pressL;
+    int pressR = s.pressR;
+    int doubleTapL = s.doubleTapL;
+    int doubleTapR = s.doubleTapR;
+    int tripleTapL = s.tripleTapL;
+    int tripleTapR = s.tripleTapR;
+    int pressSensitivityL = s.pressSensitivityL;
+    int pressSensitivityR = s.pressSensitivityR;
+    bool inEarDetection = s.inEarDetection;
+    int inEarSensitivityL = s.inEarSensitivityL;
+    int inEarSensitivityR = s.inEarSensitivityR;
+    bool touchWhileWorn = s.touchWhileWorn;
+    bool headGestures = s.headGestures;
+    bool caseChime = s.caseChime;
+    bool heySiri = s.heySiri;
 
     switch (settingId) {
       case YfySettingId.conversationAwareness:
@@ -344,10 +438,151 @@ class StudioController extends ChangeNotifier {
       case YfySettingId.windNoise:
         windNoiseReduction = value == 1;
         break;
+      case YfySettingId.windNoiseSensitivity:
+        windSensitivity = value;
+        break;
+      case YfySettingId.ancFilter:
+        ancScene = value;
+        break;
+      case YfySettingId.empMultipoint:
+        empEnabled = value == 1;
+        break;
+      case YfySettingId.gameMode:
+        gameMode = value == 1;
+        break;
+      case YfySettingId.pressSensorL:
+        pressL = value;
+        break;
+      case YfySettingId.pressSensorR:
+        pressR = value;
+        break;
+      case YfySettingId.doubleTapL:
+        doubleTapL = value;
+        break;
+      case YfySettingId.doubleTapR:
+        doubleTapR = value;
+        break;
+      case YfySettingId.tripleTapL:
+        tripleTapL = value;
+        break;
+      case YfySettingId.tripleTapR:
+        tripleTapR = value;
+        break;
+      case YfySettingId.pressSensitivityL:
+        pressSensitivityL = value;
+        break;
+      case YfySettingId.pressSensitivityR:
+        pressSensitivityR = value;
+        break;
+      case YfySettingId.inEarDetection:
+        inEarDetection = value == 1;
+        break;
+      case YfySettingId.inEarSensitivityL:
+        inEarSensitivityL = value;
+        break;
+      case YfySettingId.inEarSensitivityR:
+        inEarSensitivityR = value;
+        break;
+      case YfySettingId.touchWhileWorn:
+        touchWhileWorn = value == 1;
+        break;
+      case YfySettingId.headGestures:
+        headGestures = value != 0;
+        break;
+      case YfySettingId.caseChime:
+        caseChime = value == 1;
+        break;
+      case YfySettingId.heySiri:
+        heySiri = value == 1;
+        break;
     }
 
     return YfySettings(
       raw: raw,
+      popupEnabled: s.popupEnabled,
+      inEarDetection: inEarDetection,
+      heySiri: heySiri,
+      doubleTapL: doubleTapL,
+      doubleTapR: doubleTapR,
+      pressL: pressL,
+      pressR: pressR,
+      tripleTapL: tripleTapL,
+      tripleTapR: tripleTapR,
+      fiveTapL: s.fiveTapL,
+      fiveTapR: s.fiveTapR,
+      ancMode: s.ancMode,
+      ancScene: ancScene,
+      eqPresetIndex: s.eqPresetIndex,
+      eqPresetCount: s.eqPresetCount,
+      gameMode: gameMode,
+      windNoiseReduction: windNoiseReduction,
+      windSensitivity: windSensitivity,
+      pressSensitivityL: pressSensitivityL,
+      pressSensitivityR: pressSensitivityR,
+      pressSpeed: s.pressSpeed,
+      holdDuration: s.holdDuration,
+      headTracking: s.headTracking,
+      empEnabled: empEnabled,
+      empMode: s.empMode,
+      caseChime: caseChime,
+      endCallMode: s.endCallMode,
+      adaptiveAnc: adaptiveAnc,
+      vividTransparency: vividTransparency,
+      touchWhileWorn: touchWhileWorn,
+      inEarSensitivityL: inEarSensitivityL,
+      inEarSensitivityR: inEarSensitivityR,
+      conversationAwareness: conversationAwareness,
+      headGestures: headGestures,
+      headGestureAcceptShake: s.headGestureAcceptShake,
+      leftRightAdapt: s.leftRightAdapt,
+    );
+  }
+
+  YfySettings _withOptimisticAnc(YfySettings s, AncMode mode) {
+    return YfySettings(
+      raw: s.raw,
+      popupEnabled: s.popupEnabled,
+      inEarDetection: s.inEarDetection,
+      heySiri: s.heySiri,
+      doubleTapL: s.doubleTapL,
+      doubleTapR: s.doubleTapR,
+      pressL: s.pressL,
+      pressR: s.pressR,
+      tripleTapL: s.tripleTapL,
+      tripleTapR: s.tripleTapR,
+      fiveTapL: s.fiveTapL,
+      fiveTapR: s.fiveTapR,
+      ancMode: mode,
+      ancScene: s.ancScene,
+      eqPresetIndex: s.eqPresetIndex,
+      eqPresetCount: s.eqPresetCount,
+      gameMode: s.gameMode,
+      windNoiseReduction: s.windNoiseReduction,
+      windSensitivity: s.windSensitivity,
+      pressSensitivityL: s.pressSensitivityL,
+      pressSensitivityR: s.pressSensitivityR,
+      pressSpeed: s.pressSpeed,
+      holdDuration: s.holdDuration,
+      headTracking: s.headTracking,
+      empEnabled: s.empEnabled,
+      empMode: s.empMode,
+      caseChime: s.caseChime,
+      endCallMode: s.endCallMode,
+      adaptiveAnc: s.adaptiveAnc,
+      vividTransparency: s.vividTransparency,
+      touchWhileWorn: s.touchWhileWorn,
+      inEarSensitivityL: s.inEarSensitivityL,
+      inEarSensitivityR: s.inEarSensitivityR,
+      conversationAwareness: s.conversationAwareness,
+      headGestures: s.headGestures,
+      headGestureAcceptShake: s.headGestureAcceptShake,
+      leftRightAdapt: s.leftRightAdapt,
+    );
+  }
+
+  YfySettings _withOptimisticSpatial(YfySettings s, HeadTrackingMode mode) {
+    return YfySettings(
+      raw: s.raw,
       popupEnabled: s.popupEnabled,
       inEarDetection: s.inEarDetection,
       heySiri: s.heySiri,
@@ -364,27 +599,109 @@ class StudioController extends ChangeNotifier {
       eqPresetIndex: s.eqPresetIndex,
       eqPresetCount: s.eqPresetCount,
       gameMode: s.gameMode,
-      windNoiseReduction: windNoiseReduction,
+      windNoiseReduction: s.windNoiseReduction,
       windSensitivity: s.windSensitivity,
       pressSensitivityL: s.pressSensitivityL,
       pressSensitivityR: s.pressSensitivityR,
       pressSpeed: s.pressSpeed,
       holdDuration: s.holdDuration,
-      headTracking: s.headTracking,
+      headTracking: mode,
       empEnabled: s.empEnabled,
       empMode: s.empMode,
       caseChime: s.caseChime,
       endCallMode: s.endCallMode,
-      adaptiveAnc: adaptiveAnc,
-      vividTransparency: vividTransparency,
+      adaptiveAnc: s.adaptiveAnc,
+      vividTransparency: s.vividTransparency,
       touchWhileWorn: s.touchWhileWorn,
       inEarSensitivityL: s.inEarSensitivityL,
       inEarSensitivityR: s.inEarSensitivityR,
-      conversationAwareness: conversationAwareness,
+      conversationAwareness: s.conversationAwareness,
       headGestures: s.headGestures,
       headGestureAcceptShake: s.headGestureAcceptShake,
       leftRightAdapt: s.leftRightAdapt,
     );
+  }
+
+  /// 图七延迟生效：暂存单项设置改动并立即刷新 UI 动画，等待点击右上角“确定”后下发耳机
+  void stageYfySetting(int settingId, int value) {
+    _pendingSettings[settingId] = value;
+    if (settings != null) {
+      settings = _withOptimisticSetting(settings!, settingId, value);
+    }
+    notifyListeners();
+  }
+
+  /// 图七延迟生效：暂存降噪模式
+  void stageAncMode(AncMode mode) {
+    _pendingAncMode = mode;
+    if (settings != null) {
+      settings = _withOptimisticAnc(settings!, mode);
+    }
+    notifyListeners();
+  }
+
+  /// 图七延迟生效：暂存空间音频模式
+  void stageSpatialMode(HeadTrackingMode mode) {
+    _pendingSpatialMode = mode;
+    if (settings != null) {
+      settings = _withOptimisticSpatial(settings!, mode);
+    }
+    notifyListeners();
+  }
+
+  /// 点击右上角“确定”按钮后，批量下发所有待提交设置并提示“修改成功”
+  Future<void> commitPendingControls() async {
+    final ctrl = yfy;
+    if (ctrl == null) {
+      showMessage('请先连接耳机', error: true);
+      return;
+    }
+    final ancToApply = _pendingAncMode;
+    final spatialToApply = _pendingSpatialMode;
+    final entries = Map<int, int>.from(_pendingSettings);
+
+    _pendingAncMode = null;
+    _pendingSpatialMode = null;
+    _pendingSettings.clear();
+    notifyListeners();
+
+    try {
+      if (ancToApply != null) {
+        await ctrl.setAncMode(ancToApply);
+        await Future.delayed(const Duration(milliseconds: 90));
+      }
+      if (spatialToApply != null) {
+        await ctrl.setSpatialMode(spatialToApply);
+        await Future.delayed(const Duration(milliseconds: 90));
+      }
+      for (final e in entries.entries) {
+        await ctrl.setSetting(e.key, e.value);
+        await Future.delayed(const Duration(milliseconds: 90));
+      }
+      await Future.delayed(const Duration(milliseconds: 180));
+      final updated = await ctrl.readSettings();
+      if (updated != null) {
+        YfySettings merged = updated;
+        if (ancToApply != null) merged = _withOptimisticAnc(merged, ancToApply);
+        if (spatialToApply != null) merged = _withOptimisticSpatial(merged, spatialToApply);
+        for (final e in entries.entries) {
+          final isExtendedToggle = e.key == YfySettingId.conversationAwareness ||
+              e.key == YfySettingId.adaptiveAnc ||
+              e.key == YfySettingId.vividTransparency ||
+              e.key == YfySettingId.empMultipoint ||
+              e.key == YfySettingId.gameMode;
+          if (isExtendedToggle) {
+            merged = _withOptimisticSetting(merged, e.key, e.value);
+          }
+        }
+        settings = merged;
+      }
+      showMessage('修改成功');
+      notifyListeners();
+    } catch (e) {
+      showMessage('修改失败: $e', error: true);
+      notifyListeners();
+    }
   }
 
   Future<void> updateYfySetting(int settingId, int value, {String? label}) async {
@@ -473,15 +790,65 @@ class StudioController extends ChangeNotifier {
   // 10-Band Parametric EQ actions
   // ---------------------------------------------------------------------------
 
+  void _captureEqSnapshotIfNeeded() {
+    if (!_hasUncommittedEqPreview) {
+      _eqSnapshotBeforePreview = List<EqBand>.from(eqBands);
+      _hasUncommittedEqPreview = true;
+    }
+  }
+
+  /// 退出软件时若存在未点击“永久写入双耳 DSP”的试听 EQ，自动恢复为修改前 EQ
+  Future<void> revertUncommittedEqOnExit() async {
+    if (!_hasUncommittedEqPreview || _eqSnapshotBeforePreview == null) return;
+    if (peq == null || !isConnected) return;
+    final snap = List<EqBand>.from(_eqSnapshotBeforePreview!);
+    _hasUncommittedEqPreview = false;
+    try {
+      await peq?.applyRealtime(snap);
+      eqBands = snap;
+      notifyListeners();
+    } catch (_) {}
+  }
+
   void selectPreset(EqPreset preset) {
+    _captureEqSnapshotIfNeeded();
     activePresetId = preset.id;
     eqBands = createBandsFromPreset(preset);
     notifyListeners();
     _scheduleRealtimeEq();
   }
 
+  void selectPresetItem(StudioEqPresetItem item) {
+    if (item.builtIn != null) {
+      selectPreset(item.builtIn!);
+      return;
+    }
+    if (item.customBands != null) {
+      _captureEqSnapshotIfNeeded();
+      activePresetId = item.id;
+      eqBands = List<EqBand>.from(item.customBands!);
+      notifyListeners();
+      _scheduleRealtimeEq();
+    }
+  }
+
+  void deletePreset(StudioEqPresetItem item) {
+    if (item.isCustom) {
+      _customPresets.removeWhere((p) => p.id == item.id);
+    } else {
+      _deletedPresetIds.add(item.id);
+    }
+    if (activePresetId == item.id) {
+      final remaining = visiblePresets;
+      activePresetId = remaining.isNotEmpty ? remaining.first.id : 'custom';
+    }
+    showMessage('已删除预设「${item.name}」');
+    notifyListeners();
+  }
+
   void updateBand(int index, EqBand updated) {
     if (index < 0 || index >= eqBands.length) return;
+    _captureEqSnapshotIfNeeded();
     activePresetId = 'custom';
     final copy = List<EqBand>.from(eqBands);
     copy[index] = updated;
@@ -509,6 +876,7 @@ class StudioController extends ChangeNotifier {
       showMessage('请先连接耳机后再试听 DSP 实时音效', error: true);
       return;
     }
+    _captureEqSnapshotIfNeeded();
     try {
       final ok = await peq!.applyRealtime(eqBands);
       showMessage(ok ? '已实时下发 10 段 PEQ 系数至洛达 DSP (0x0E03)' : '耳机拒绝了实时 PEQ 帧', error: !ok);
@@ -525,6 +893,8 @@ class StudioController extends ChangeNotifier {
     isSavingEqSlot = true;
     notifyListeners();
     try {
+      // 立即下发 10 段 PEQ 到耳机 DSP 试听
+      await peq!.applyRealtime(eqBands);
       final res = await peq!.saveToFlashSlot(
         slot: targetFlashSlot,
         bands: eqBands,
@@ -533,6 +903,9 @@ class StudioController extends ChangeNotifier {
       );
       if (res.ok) {
         activeHardwareEqGroup = res.groupIndex;
+        // 已永久写入，清除“待回滚试听”标记
+        _hasUncommittedEqPreview = false;
+        _eqSnapshotBeforePreview = List<EqBand>.from(eqBands);
         final tableLabel = res.usedFamily == PeqChipFamily.ab1562And1563
             ? 'AB1563E/1562 表 (0xF234/0xF27C)'
             : 'AB157x 表 (0xE402/0xE42C)';
@@ -554,13 +927,30 @@ class StudioController extends ChangeNotifier {
     return encodeEqShareCode(eqBands, name: name);
   }
 
-  void importEqCode(String code) {
+  void importEqCode(String code, {String? customName}) {
     final parsed = decodeEqShareCode(code);
-    eqBands = parsed.bands;
-    activePresetId = 'custom';
+    final trimmed = customName?.trim() ?? '';
+    final finalName = trimmed.isNotEmpty
+        ? trimmed
+        : () {
+            _customPresetCounter += 1;
+            return '自定义预设$_customPresetCounter';
+          }();
+    final newId = 'custom_${DateTime.now().microsecondsSinceEpoch}';
+    final entry = StudioEqPresetItem(
+      id: newId,
+      name: finalName,
+      subtitle: '导入的自定义 10 段 PEQ 预设',
+      isCustom: true,
+      customBands: List<EqBand>.from(parsed.bands),
+    );
+    _captureEqSnapshotIfNeeded();
+    _customPresets.add(entry);
+    eqBands = List<EqBand>.from(parsed.bands);
+    activePresetId = newId;
     notifyListeners();
     _scheduleRealtimeEq();
-    showMessage('已导入音效预设「${parsed.name}」');
+    showMessage('已导入音效预设「$finalName」');
   }
 
   Future<void> exportEqJsonFile() async {
