@@ -19,7 +19,9 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
   bool _showQuickSliders = false;
 
   void _showImportDialog(BuildContext context) {
+    final nameCtrl = TextEditingController();
     final textCtrl = TextEditingController();
+    final defaultName = widget.ctrl.nextCustomPresetName();
     showLiquidGlassDialog<void>(
       context: context,
       builder: (ctx) => Padding(
@@ -37,6 +39,20 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
               ),
             ),
             const SizedBox(height: 12),
+            TextField(
+              controller: nameCtrl,
+              decoration: InputDecoration(
+                labelText: '预设名称（选填）',
+                hintText: '留空自动命名为「$defaultName」',
+                filled: true,
+                fillColor: Colors.white.withValues(alpha: 0.9),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
             TextField(
               controller: textCtrl,
               maxLines: 4,
@@ -62,13 +78,65 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
                 FilledButton(
                   onPressed: () {
                     try {
-                      widget.ctrl.importEqCode(textCtrl.text);
+                      widget.ctrl.importEqCode(
+                        textCtrl.text,
+                        customName: nameCtrl.text,
+                      );
                       Navigator.pop(ctx);
                     } catch (e) {
                       widget.ctrl.showMessage('导入失败: $e', error: true);
                     }
                   },
                   child: const Text('导入应用'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _confirmDeletePreset(BuildContext context, StudioEqPresetItem item) {
+    showLiquidGlassDialog<void>(
+      context: context,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '删除预设',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF1C1C1E),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '确定要删除预设「${item.name}」吗？',
+              style: const TextStyle(fontSize: 14, color: Color(0xFF3A3A3C)),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('取消'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFFF3B30),
+                  ),
+                  onPressed: () {
+                    widget.ctrl.deletePreset(item);
+                    Navigator.pop(ctx);
+                  },
+                  child: const Text('确认删除'),
                 ),
               ],
             ),
@@ -418,13 +486,14 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
                 ],
               ),
               const SizedBox(height: 8),
-              ...curatedEqPresets.map((p) {
+              ...ctrl.visiblePresets.map((p) {
                 final active = ctrl.activePresetId == p.id;
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: LiquidPressEffect(
                     borderRadius: BorderRadius.circular(14),
-                    onTap: () => ctrl.selectPreset(p),
+                    onTap: () => ctrl.selectPresetItem(p),
+                    onLongPress: () => _confirmDeletePreset(context, p),
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 180),
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
