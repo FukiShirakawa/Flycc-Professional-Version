@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -9,6 +10,24 @@ import '../protocol/native_transport.dart';
 import '../protocol/peq_engine.dart';
 import '../protocol/race_protocol.dart';
 import '../protocol/yfy_controller.dart';
+
+class SlotEqRecord {
+  final String name;
+  final String tp1Code;
+  final List<EqBand> bands;
+
+  const SlotEqRecord({
+    required this.name,
+    required this.tp1Code,
+    required this.bands,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'tp1Code': tp1Code,
+        'bands': bands.map((b) => b.toJson()).toList(),
+      };
+}
 
 class StudioEqPresetItem {
   final String id;
@@ -95,6 +114,202 @@ class StudioController extends ChangeNotifier {
 
   /// 是否支持头部动作接听/拒接来电（依赖陀螺仪）
   bool get supportsHeadGestures => supportsSpatialAudio;
+
+  /// 当前固件是否返回一拖二开关字节（Setting 36，需要设置包长度 > 36）
+  bool get supportsEmpMultipoint {
+    final info = deviceInfo;
+    if (info != null && info.chipName.toUpperCase().contains('1563E')) {
+      return false;
+    }
+    return (settings?.raw.length ?? 0) > YfySettingId.empMultipoint;
+  }
+
+  /// 1563E 原厂不支持对话感知，仅对其他机型（如 1571AM 等）显示
+  bool get supportsConversationAwareness {
+    final info = deviceInfo;
+    if (info == null) return false;
+    final chip = info.chipName.toUpperCase();
+    if (chip.contains('1563E')) return false;
+    return (settings?.raw.length ?? 0) > YfySettingId.conversationAwareness;
+  }
+
+  // 硬件槽位记录（槽1~槽4 写入了哪种 EQ 及 TP1 码），随自定义预设一起持久化
+  final Map<int, SlotEqRecord> _slotRecords = {};
+  String? pendingJumpPresetId;
+
+  File _storeFile() {
+    try {
+      final androidFiles = Directory('/data/user/0/com.tigerpods.studio/files');
+      if (androidFiles.existsSync()) {
+        return File('${androidFiles.path}/flycc_pro_store_v1.json');
+      }
+    } catch (_) {}
+    return File('${Directory.systemTemp.path}/flycc_pro_store_v1.json');
+  }
+
+  Future<void> _saveLocalStore() async {
+    try {
+      final payload = {
+        'customPresetCounter': _customPresetCounter,
+        'deletedPresetIds': _deletedPresetIds.toList(),
+        'customPresets': _customPresets
+            .map((p) => {
+                  'id': p.id,
+                  'name': p.name,
+                  'subtitle': p.subtitle,
+                  'tp1Code': encodeEqShareCode(p.customBands ?? eqBands, name: p.name),
+                })
+            .toList(),
+        'slotRecords': _slotRecords.map(
+          (k, v) => MapEntry(k.toString(), {
+            'name': v.name,
+            'tp1Code': v.tp1Code,
+          }),
+        ),
+      };
+      await _storeFile().writeAsString(jsonEncode(payload), flush: true);
+    } catch (_) {}
+  }
+
+  Future<void> loadLocalStore() async {
+    try {
+      final file = _storeFile();
+      if (!await file.exists()) return;
+      final raw = jsonDecode(await file.readAsString());
+      if (raw is! Map) return;
+
+      _customPresetCounter = (raw['customPresetCounter'] as num?)?.toInt() ?? 0;
+
+      _deletedPresetIds.clear();
+      final del = raw['deletedPresetIds'];
+      if (del is List) {
+        for (final item in del) {
+          if (item is String) _deletedPresetIds.add(item);
+        }
+      }
+
+      _customPresets.clear();
+      final cps = raw['customPresets'];
+      if (cps is List) {
+        for (final item in cps) {
+          if (item is Map) {
+            final tp1 = item['tp1Code']?.toString();
+            if (tp1 != null && tp1.isNotEmpty) {
+              try {
+                final parsed = decodeEqShareCode(tp1);
+                _customPresets.add(StudioEqPresetItem(
+                  id: item['id']?.toString() ?? 'custom_${_customPresets.length}',
+                  name: item['name']?.toString() ?? parsed.name,
+                  subtitle: item['subtitle']?.toString() ?? '导入的自定义 10 段 PEQ 预设',
+                  isCustom: true,
+                  customBands: List<EqBand>.from(parsed.bands),
+                ));
+              } catch (_) {}
+            }
+          }
+        }
+      }
+
+      _slotRecords.clear();
+      final slotsRaw = raw['slotRecords'];
+      if (slotsRaw is Map) {
+        slotsRaw.forEach((k, v) {
+          final slot = int.tryParse(k.toString());
+          if (slot != null && v is Map) {
+            final tp1 = v['tp1Code']?.toString();
+            if (tp1 != null && tp1.isNotEmpty) {
+              try {
+                final parsed = decodeEqShareCode(tp1);
+                _slotRecords[slot] = SlotEqRecord(
+                  name: v['name']?.toString() ?? '其他',
+                  tp1Code: tp1,
+                  bands: List<EqBand>.from(parsed.bands),
+                );
+              } catch (_) {}
+            }
+          }
+        });
+      }
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  bool _bandsMatch(List<EqBand> a, List<EqBand> b) {
+    if (a.length != b.length) return false;
+    for (int i = 0; i < a.length; i++) {
+      if ((a[i].freq - b[i].freq).abs() > 2.0) return false;
+      if ((a[i].gain - b[i].gain).abs() > 0.15) return false;
+      if ((a[i].q - b[i].q).abs() > 0.05) return false;
+      if (a[i].enabled != b[i].enabled) return false;
+    }
+    return true;
+  }
+
+  StudioEqPresetItem? matchPresetForBands(List<EqBand> bands) {
+    for (final p in visiblePresets) {
+      final pBands = p.builtIn != null ? createBandsFromPreset(p.builtIn!) : p.customBands;
+      if (pBands != null && _bandsMatch(bands, pBands)) {
+        return p;
+      }
+    }
+    return null;
+  }
+
+  SlotEqRecord? getSlotRecord(int slot) => _slotRecords[slot];
+
+  StudioEqPresetItem? getSlotMatchedPreset(int slot) {
+    final rec = _slotRecords[slot];
+    if (rec == null) return null;
+    return matchPresetForBands(rec.bands);
+  }
+
+  String getSlotDisplayLabel(int slot) {
+    final rec = _slotRecords[slot];
+    if (rec == null) return '未记录';
+    final matched = matchPresetForBands(rec.bands);
+    return matched != null ? matched.name : '其他';
+  }
+
+  String getSlotTp1Code(int slot) {
+    final rec = _slotRecords[slot];
+    if (rec == null) return encodeEqShareCode(eqBands, name: '槽位$slot');
+    return rec.tp1Code;
+  }
+
+  void requestJumpToPreset(String presetId) {
+    pendingJumpPresetId = presetId;
+    notifyListeners();
+  }
+
+  Future<void> switchHardwareEqSlot(int slot) async {
+    targetFlashSlot = slot;
+    final rec = _slotRecords[slot];
+    if (rec == null) {
+      showMessage('槽位 #$slot 暂无本地记录，写入一次预设后可快捷切换');
+      notifyListeners();
+      return;
+    }
+    eqBands = List<EqBand>.from(rec.bands);
+    final matched = matchPresetForBands(rec.bands);
+    activePresetId = matched?.id ?? 'custom';
+    notifyListeners();
+
+    if (peq != null && isConnected) {
+      try {
+        final ok = await peq!.applyRealtime(eqBands);
+        showMessage(
+          ok
+              ? '已切换至槽位 #$slot（${matched?.name ?? "其他"}）'
+              : '槽位 #$slot 切换失败：耳机拒绝实时 EQ 帧',
+          error: !ok,
+        );
+      } catch (e) {
+        showMessage('切换槽位失败: $e', error: true);
+      }
+    } else {
+      showMessage('已选中槽位 #$slot（${matched?.name ?? "其他"}）');
+    }
+  }
 
   List<StudioEqPresetItem> get visiblePresets {
     final list = <StudioEqPresetItem>[];
@@ -408,6 +623,7 @@ class StudioController extends ChangeNotifier {
     int windSensitivity = s.windSensitivity;
     int ancScene = s.ancScene;
     bool empEnabled = s.empEnabled;
+    EmpSwitchMode empMode = s.empMode;
     bool gameMode = s.gameMode;
     int pressL = s.pressL;
     int pressR = s.pressR;
@@ -446,6 +662,9 @@ class StudioController extends ChangeNotifier {
         break;
       case YfySettingId.empMultipoint:
         empEnabled = value == 1;
+        break;
+      case YfySettingId.empMode:
+        empMode = value == 1 ? EmpSwitchMode.normal : EmpSwitchMode.smart;
         break;
       case YfySettingId.gameMode:
         gameMode = value == 1;
@@ -523,7 +742,7 @@ class StudioController extends ChangeNotifier {
       holdDuration: s.holdDuration,
       headTracking: s.headTracking,
       empEnabled: empEnabled,
-      empMode: s.empMode,
+      empMode: empMode,
       caseChime: caseChime,
       endCallMode: s.endCallMode,
       adaptiveAnc: adaptiveAnc,
@@ -679,9 +898,11 @@ class StudioController extends ChangeNotifier {
       bool empWarning = false;
       String? empWarnMsg;
 
+      final failedKeys = <int>[];
       for (final e in entries.entries) {
-        await ctrl.setSetting(e.key, e.value);
-        await Future.delayed(const Duration(milliseconds: 90));
+        final ok = await ctrl.setSetting(e.key, e.value);
+        if (!ok) failedKeys.add(e.key);
+        await Future.delayed(const Duration(milliseconds: 140));
       }
       await Future.delayed(const Duration(milliseconds: 220));
       var updated = await ctrl.readSettings();
@@ -709,23 +930,13 @@ class StudioController extends ChangeNotifier {
       }
 
       if (updated != null) {
-        YfySettings merged = updated;
-        if (ancToApply != null) merged = _withOptimisticAnc(merged, ancToApply);
-        if (spatialToApply != null) merged = _withOptimisticSpatial(merged, spatialToApply);
-        for (final e in entries.entries) {
-          // 仅对固件不回传的扩展开关做乐观合并；empMultipoint 必须以真实回读为准！
-          final isExtendedToggle = e.key == YfySettingId.conversationAwareness ||
-              e.key == YfySettingId.adaptiveAnc ||
-              e.key == YfySettingId.vividTransparency ||
-              e.key == YfySettingId.gameMode;
-          if (isExtendedToggle) {
-            merged = _withOptimisticSetting(merged, e.key, e.value);
-          }
-        }
-        settings = merged;
+        // 完全以耳机实际回读状态为准，确保切降噪/重进页面后开关显示真实状态
+        settings = updated;
       }
       if (empWarning && empWarnMsg != null) {
         showMessage(empWarnMsg, error: true);
+      } else if (failedKeys.isNotEmpty) {
+        showMessage('部分设置未生效，耳机拒绝了指令 (${failedKeys.join(", ")})', error: true);
       } else {
         showMessage('修改成功');
       }
@@ -874,6 +1085,7 @@ class StudioController extends ChangeNotifier {
       final remaining = visiblePresets;
       activePresetId = remaining.isNotEmpty ? remaining.first.id : 'custom';
     }
+    _saveLocalStore();
     showMessage('已删除预设「${item.name}」');
     notifyListeners();
   }
@@ -938,6 +1150,14 @@ class StudioController extends ChangeNotifier {
         // 已永久写入，清除“待回滚试听”标记
         _hasUncommittedEqPreview = false;
         _eqSnapshotBeforePreview = List<EqBand>.from(eqBands);
+        final matchedPreset = matchPresetForBands(eqBands);
+        final slotName = matchedPreset?.name ?? '其他';
+        _slotRecords[targetFlashSlot] = SlotEqRecord(
+          name: slotName,
+          tp1Code: encodeEqShareCode(eqBands, name: slotName == '其他' ? '槽位$targetFlashSlot' : slotName),
+          bands: List<EqBand>.from(eqBands),
+        );
+        _saveLocalStore();
         final tableLabel = res.usedFamily == PeqChipFamily.ab1562And1563
             ? 'AB1563E/1562 表 (0xF234/0xF27C)'
             : 'AB157x 表 (0xE402/0xE42C)';
@@ -982,6 +1202,7 @@ class StudioController extends ChangeNotifier {
     activePresetId = newId;
     notifyListeners();
     _scheduleRealtimeEq();
+    _saveLocalStore();
     showMessage('已导入音效预设「$finalName」');
   }
 
