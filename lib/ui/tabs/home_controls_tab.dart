@@ -1,716 +1,1239 @@
-import 'package:flutter/services.dart';
+import 'dart:ui';
+
 import 'package:material_ui/material_ui.dart';
 
-import '../../protocol/peq_engine.dart';
+import '../../protocol/yfy_controller.dart';
 import '../../state/studio_controller.dart';
 import '../widgets/liquid_glass.dart';
-import '../widgets/peq_curve_chart.dart';
 
-class PeqStudioTab extends StatefulWidget {
+class HomeControlsTab extends StatelessWidget {
   final StudioController ctrl;
 
-  const PeqStudioTab({super.key, required this.ctrl});
-
-  @override
-  State<PeqStudioTab> createState() => _PeqStudioTabState();
-}
-
-class _PeqStudioTabState extends State<PeqStudioTab> {
-  bool _showQuickSliders = false;
-  final Map<String, GlobalKey> _presetKeys = {};
-
-  GlobalKey _keyForPreset(String id) {
-    return _presetKeys.putIfAbsent(id, () => GlobalKey());
-  }
-
-  void _scrollToPreset(String id) {
-    final key = _presetKeys[id];
-    final ctx = key?.currentContext;
-    if (ctx != null) {
-      Scrollable.ensureVisible(
-        ctx,
-        duration: const Duration(milliseconds: 380),
-        curve: Curves.easeOutCubic,
-        alignment: 0.25,
-      );
-    }
-  }
-
-  void _showSlotTp1Popup(BuildContext context, int slot, String tp1Code) {
-    showLiquidGlassDialog<void>(
-      context: context,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '槽位 #$slot · TP1 调音码',
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: Color(0xFF1C1C1E),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF2F2F7),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: SelectableText(
-                tp1Code,
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  fontFamily: 'monospace',
-                  color: Color(0xFF1C1C1E),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('关闭'),
-                ),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: tp1Code));
-                    widget.ctrl.showMessage('已复制槽位 #$slot 的 TP1 调音码');
-                    Navigator.pop(ctx);
-                  },
-                  icon: const Icon(Icons.copy_rounded, size: 16),
-                  label: const Text('复制 TP1 码'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showImportDialog(BuildContext context) {
-    final nameCtrl = TextEditingController();
-    final textCtrl = TextEditingController();
-    final defaultName = widget.ctrl.nextCustomPresetName();
-    showLiquidGlassDialog<void>(
-      context: context,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              '粘贴导入调音码 / JSON',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: Color(0xFF1C1C1E),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: nameCtrl,
-              decoration: InputDecoration(
-                labelText: '预设名称（选填）',
-                hintText: '留空自动命名为「$defaultName」',
-                filled: true,
-                fillColor: Colors.white.withValues(alpha: 0.9),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: textCtrl,
-              maxLines: 4,
-              decoration: InputDecoration(
-                hintText: '粘贴 TP1:... 分享调音码或 JSON 内容',
-                filled: true,
-                fillColor: Colors.white.withValues(alpha: 0.9),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('取消'),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: () {
-                    try {
-                      widget.ctrl.importEqCode(
-                        textCtrl.text,
-                        customName: nameCtrl.text,
-                      );
-                      Navigator.pop(ctx);
-                    } catch (e) {
-                      widget.ctrl.showMessage('导入失败: $e', error: true);
-                    }
-                  },
-                  child: const Text('导入应用'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _confirmDeletePreset(BuildContext context, StudioEqPresetItem item) {
-    showLiquidGlassDialog<void>(
-      context: context,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              '删除预设',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: Color(0xFF1C1C1E),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '确定要删除预设「${item.name}」吗？',
-              style: const TextStyle(fontSize: 14, color: Color(0xFF3A3A3C)),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('取消'),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFFF3B30),
-                  ),
-                  onPressed: () {
-                    widget.ctrl.deletePreset(item);
-                    Navigator.pop(ctx);
-                  },
-                  child: const Text('确认删除'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  const HomeControlsTab({super.key, required this.ctrl});
 
   @override
   Widget build(BuildContext context) {
-    final ctrl = widget.ctrl;
-    final selectedIdx = ctrl.selectedBandIndex.clamp(0, ctrl.eqBands.length - 1);
-    final band = ctrl.eqBands[selectedIdx];
-    final headroom = ctrl.currentHeadroomDb;
+    if (!ctrl.isConnected) {
+      return _DisconnectedLanding(ctrl: ctrl);
+    }
+
+    final info = ctrl.deviceInfo!;
+    final s = ctrl.settings!;
+    final bat = info.battery;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 118),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
       children: [
-        // Top Header & Hardware Unlock Explanation Banner
-        LiquidGlassCard(
-          tintColor: const Color(0xFFF0F7FF),
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF007AFF), Color(0xFF5856D6)],
-                  ),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(Icons.graphic_eq_rounded, color: Colors.white, size: 22),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Air Pods Pro 底层 10 段参量均衡器（PEQ）',
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF1C1C1E),
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      ctrl.isConnected
-                          ? '已绕过官方锁定：直通 RACE 0x0E03 DSP 实时试听 + 双耳闪存断电记忆'
-                          : '可先自由绘制频响曲线，连接 1563E Pro3 后一键写入耳机 DSP 永久记忆',
-                      style: const TextStyle(fontSize: 11.5, color: Color(0xFF6C6C70)),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // Interactive Frequency Response Curve Card
-        LiquidGlassCard(
-          padding: const EdgeInsets.all(12),
+        // Hero Earbud Identity & Battery Card
+        _GlassCard(
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF007AFF).withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      '防削波余量: ${headroom.toStringAsFixed(1)} dB',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF007AFF),
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF007AFF), Color(0xFF5856D6)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
                       ),
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF007AFF).withValues(alpha: 0.28),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Image.asset(
+                      'assets/icons/icon_connect_logo.png',
+                      width: 24,
+                      height: 24,
+                      fit: BoxFit.contain,
                     ),
                   ),
-                  const Spacer(),
-                  LiquidPressEffect(
-                    borderRadius: BorderRadius.circular(999),
-                    onTap: () => setState(() => _showQuickSliders = !_showQuickSliders),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      child: Row(
-                        children: [
-                          Icon(
-                            _showQuickSliders ? Icons.tune_rounded : Icons.equalizer_rounded,
-                            size: 16,
-                            color: const Color(0xFF007AFF),
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            _showQuickSliders ? '参量精调' : '10段推子',
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF007AFF),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: double.infinity,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              info.bluetoothName ?? info.modelDisplayName,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF1C1C1E),
+                              ),
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '${info.chipName}${info.projectCode != null ? " · 板型 ${info.projectCode}" : ""} · 固件 ${info.firmwareVersion ?? "未知"} · ${ctrl.race?.transport.kind.toUpperCase()}',
+                          style: const TextStyle(fontSize: 12, color: Color(0xFF8E8E93)),
+                        ),
+                      ],
                     ),
                   ),
-                  LiquidPressEffect(
-                    borderRadius: BorderRadius.circular(999),
-                    onTap: ctrl.resetFlatEq,
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      child: Text(
-                        '归零 0dB',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF6C6C70),
-                        ),
-                      ),
+                  IconButton(
+                    tooltip: '刷新状态',
+                    onPressed: ctrl.refreshDeviceState,
+                    icon: const Icon(Icons.refresh_rounded, color: Color(0xFF6C6C70)),
+                  ),
+                  IconButton(
+                    tooltip: '断开连接',
+                    onPressed: () => ctrl.disconnect(),
+                    icon: const Icon(Icons.link_off_rounded, color: Color(0xFFFF3B30)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: _BatteryTile(
+                      label: '左耳 L${info.agentSide == "left" ? " · 主" : ""}',
+                      percent: bat.left,
+                      charging: bat.leftCharging,
+                      icon: Icons.earbuds_rounded,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _BatteryTile(
+                      label: '右耳 R${info.agentSide == "right" ? " · 主" : ""}',
+                      percent: bat.right,
+                      charging: bat.rightCharging,
+                      icon: Icons.earbuds_rounded,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _BatteryTile(
+                      label: '充电仓',
+                      percent: bat.caseBox,
+                      charging: bat.caseCharging,
+                      icon: Icons.battery_charging_full_rounded,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
-              Container(
-                height: 225,
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0F172A),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: PeqCurveChart(
-                  bands: ctrl.eqBands,
-                  selectedIndex: selectedIdx,
-                  headroomDb: headroom,
-                  onSelectBand: (idx) {
-                    ctrl.selectedBandIndex = idx;
-                    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-                    ctrl.notifyListeners();
-                  },
-                  onDragBand: (idx, newFreq, newGain) {
-                    final old = ctrl.eqBands[idx];
-                    ctrl.updateBand(idx, old.copyWith(freq: newFreq, gain: newGain));
-                  },
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                '提示：可直接在曲线上按住圆点上下拖动增益 (dB)、左右拖动中心频点 (Hz)',
-                style: TextStyle(fontSize: 11, color: Color(0xFF8E8E93)),
-              ),
             ],
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
 
-        if (_showQuickSliders)
-          _TenBandFaderOverview(ctrl: ctrl)
-        else
-          _ParametricBandEditor(
-            ctrl: ctrl,
-            selectedIdx: selectedIdx,
-            band: band,
+        // Noise Control & FlyCC ANC Scenes
+        _GlassCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const _SectionHeader(icon: Icons.noise_control_off_rounded, title: '噪声控制与降噪场景'),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  _AncModeButton(
+                    label: '降噪',
+                    icon: Icons.hearing_disabled_rounded,
+                    selected: s.ancMode == AncMode.anc,
+                    onTap: () => ctrl.setAncMode(AncMode.anc),
+                  ),
+                  const SizedBox(width: 8),
+                  _AncModeButton(
+                    label: '自适应',
+                    icon: Icons.auto_awesome_rounded,
+                    selected: s.ancMode == AncMode.adaptive,
+                    onTap: () => ctrl.setAncMode(AncMode.adaptive),
+                  ),
+                  const SizedBox(width: 8),
+                  _AncModeButton(
+                    label: '关闭',
+                    icon: Icons.block_rounded,
+                    selected: s.ancMode == AncMode.off,
+                    onTap: () => ctrl.setAncMode(AncMode.off),
+                  ),
+                  const SizedBox(width: 8),
+                  _AncModeButton(
+                    label: '通透',
+                    icon: Icons.record_voice_over_rounded,
+                    selected: s.ancMode == AncMode.transparency,
+                    onTap: () => ctrl.setAncMode(AncMode.transparency),
+                  ),
+                ],
+              ),
+              if (s.ancMode == AncMode.anc) ...[
+                const SizedBox(height: 14),
+                const Text(
+                  'FlyCC 降噪深度场景 (Setting 8)',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF8E8E93)),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: ancSceneLabels.entries.map((e) {
+                    final active = s.ancScene == e.key;
+                    return ChoiceChip(
+                      label: Text(e.value),
+                      selected: active,
+                      selectedColor: const Color(0xFF007AFF).withValues(alpha: 0.14),
+                      backgroundColor: const Color(0xFFF2F2F7),
+                      labelStyle: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                        color: active ? const Color(0xFF007AFF) : const Color(0xFF3A3A3C),
+                      ),
+                      side: BorderSide(
+                        color: active
+                            ? const Color(0xFF007AFF).withValues(alpha: 0.4)
+                            : Colors.transparent,
+                      ),
+                      onSelected: (_) => ctrl.stageYfySetting(YfySettingId.ancFilter, e.key),
+                    );
+                  }).toList(),
+                ),
+              ],
+              const Divider(height: 24, color: Color(0xFFE5E5EA)),
+              if (ctrl.supportsConversationAwareness)
+                LiquidGlassSwitchRow(
+                  title: const Text('对话感知 (说话自动调低媒体并通透)'),
+                  value: s.conversationAwareness,
+                  onChanged: (v) => ctrl.stageYfySetting(YfySettingId.conversationAwareness, v ? 1 : 2),
+                ),
+              LiquidGlassSwitchRow(
+                title: const Text(
+                  '自适应动态环境降噪',
+                  style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
+                ),
+                value: s.adaptiveAnc,
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.adaptiveAnc, v ? 1 : 0),
+              ),
+              LiquidGlassSwitchRow(
+                title: const Text(
+                  '人声通透增强 (Vivid Transparency)',
+                  style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
+                ),
+                value: s.vividTransparency,
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.vividTransparency, v ? 1 : 0),
+              ),
+              LiquidGlassSwitchRow(
+                title: const Text(
+                  '抗风噪抑制 (户外骑行防风声)',
+                  style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
+                ),
+                value: s.windNoiseReduction,
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.windNoise, v ? 1 : 0),
+              ),
+              if (s.windNoiseReduction)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(
+                    children: [
+                      const Text(
+                        '风噪检测灵敏度',
+                        style: TextStyle(fontSize: 13.5, color: Color(0xFF3A3A3C)),
+                      ),
+                      const Spacer(),
+                      _LiquidGlassMenuButton<int>(
+                        currentLabel: windSensitivityLabels[s.windSensitivity.clamp(0, 2)],
+                        options: List.generate(
+                          3,
+                          (i) => _LiquidMenuOption(
+                            value: i,
+                            label: windSensitivityLabels[i],
+                            icon: Icons.air_rounded,
+                          ),
+                        ),
+                        selectedValue: s.windSensitivity.clamp(0, 2),
+                        onSelected: (v) => ctrl.stageYfySetting(YfySettingId.windNoiseSensitivity, v),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
           ),
+        ),
+        const SizedBox(height: 14),
 
-        const SizedBox(height: 12),
-
-        // Hardware DSP Realtime Sync & Flash NVKEY Slot Persistence Card
-        LiquidGlassCard(
+        // 快捷切换已刷入的硬件 EQ 槽位
+        _GlassCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  const Icon(Icons.save_rounded, size: 19, color: Color(0xFF34C759)),
-                  const SizedBox(width: 8),
                   const Expanded(
-                    child: Text(
-                      '写入耳机硬件 DSP (断电记忆 · 跨设备生效)',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF1C1C1E),
-                      ),
+                    child: _SectionHeader(icon: Icons.equalizer_rounded, title: '硬件 EQ 槽位快捷切换'),
+                  ),
+                  SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: IconButton(
+                      padding: EdgeInsets.zero,
+                      tooltip: '重新读取耳机槽位',
+                      onPressed: ctrl.isReadingHardwareSlots ? null : ctrl.refreshHardwareEqSlots,
+                      icon: ctrl.isReadingHardwareSlots
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.refresh_rounded, size: 17, color: Color(0xFF007AFF)),
                     ),
                   ),
-                  LiquidGlassSwitch(
-                    value: ctrl.liveRealtimePreview,
-                    onChanged: (v) {
-                      ctrl.liveRealtimePreview = v;
-                      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-                      ctrl.notifyListeners();
-                      if (v) ctrl.pushRealtimeEqNow();
-                    },
-                  ),
-                  const Text('边调边听', style: TextStyle(fontSize: 12, color: Color(0xFF6C6C70))),
                 ],
               ),
               const SizedBox(height: 10),
               Row(
-                children: [
-                  const Text(
-                    '目标硬件槽位',
-                    style: TextStyle(fontSize: 13, color: Color(0xFF3A3A3C)),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Row(
-                      children: List.generate(4, (i) {
-                        final slot = i + 1;
-                        final active = ctrl.targetFlashSlot == slot;
-                        return Expanded(
-                          child: Padding(
-                            padding: EdgeInsets.only(left: i == 0 ? 0 : 6),
-                            child: LiquidPressEffect(
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: () {
-                                ctrl.targetFlashSlot = slot;
-                                // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-                                ctrl.notifyListeners();
-                              },
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 180),
-                                padding: const EdgeInsets.symmetric(vertical: 8),
-                                decoration: BoxDecoration(
+                children: List.generate(4, (i) {
+                  final slot = i + 1;
+                  final active = ctrl.targetFlashSlot == slot;
+                  final label = ctrl.getSlotDisplayLabel(slot);
+                  return Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.only(left: i == 0 ? 0 : 6),
+                      child: LiquidPressEffect(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () => ctrl.switchHardwareEqSlot(slot),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: active
+                                ? const Color(0xFF007AFF)
+                                : const Color(0xFFF2F2F7),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Column(
+                            children: [
+                              Text(
+                                '槽$slot',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: active ? Colors.white : const Color(0xFF1C1C1E),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10,
                                   color: active
-                                      ? const Color(0xFF007AFF)
-                                      : const Color(0xFFF2F2F7),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    '槽$slot',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                                      color: active ? Colors.white : const Color(0xFF3A3A3C),
-                                    ),
-                                  ),
+                                      ? Colors.white.withValues(alpha: 0.9)
+                                      : const Color(0xFF8E8E93),
                                 ),
                               ),
-                            ),
+                            ],
                           ),
-                        );
-                      }),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Builder(
-                builder: (ctx) {
-                  final slot = ctrl.targetFlashSlot;
-                  final hw = ctrl.getHardwareSlot(slot);
-                  final matched = ctrl.getSlotMatchedPreset(slot);
-                  final hasData = hw != null && !hw.isEmpty;
-                  final display = !ctrl.isConnected
-                      ? '未连接耳机（连接后自动读取硬件槽位）'
-                      : hw == null
-                          ? (ctrl.isReadingHardwareSlots ? '正在读取耳机硬件槽位...' : '点击右侧刷新读取耳机槽位')
-                          : hw.isEmpty
-                              ? '空槽位'
-                              : (matched?.name ?? '未知');
-                  final codeToShow = hw?.tp1Code ?? ctrl.getSlotTp1Code(slot);
-                  return LiquidPressEffect(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () {
-                      if (!ctrl.isConnected) return;
-                      if (hw == null) {
-                        ctrl.refreshHardwareEqSlots();
-                        return;
-                      }
-                      if (matched != null) {
-                        _scrollToPreset(matched.id);
-                      } else if (hasData) {
-                        _showSlotTp1Popup(ctx, slot, codeToShow);
-                      }
-                    },
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF2F2F7),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            matched != null
-                                ? Icons.library_music_rounded
-                                : hasData
-                                    ? Icons.code_rounded
-                                    : Icons.info_outline_rounded,
-                            size: 15,
-                            color: const Color(0xFF007AFF),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              '当前槽$slot：$display',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: Color(0xFF3A3A3C),
-                              ),
-                            ),
-                          ),
-                          if (ctrl.isConnected && ctrl.isReadingHardwareSlots)
-                            const SizedBox(
-                              width: 13,
-                              height: 13,
-                              child: CircularProgressIndicator(strokeWidth: 1.8),
-                            )
-                          else if (matched != null || hasData)
-                            Icon(
-                              matched != null
-                                  ? Icons.arrow_downward_rounded
-                                  : Icons.unfold_more_rounded,
-                              size: 15,
-                              color: const Color(0xFF007AFF),
-                            )
-                          else if (ctrl.isConnected)
-                            GestureDetector(
-                              onTap: ctrl.refreshHardwareEqSlots,
-                              child: const Icon(
-                                Icons.refresh_rounded,
-                                size: 16,
-                                color: Color(0xFF007AFF),
-                              ),
-                            ),
-                        ],
+                        ),
                       ),
                     ),
                   );
-                },
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: LiquidPressEffect(
-                      onTap: ctrl.pushRealtimeEqNow,
-                      child: AbsorbPointer(
-                        child: SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: () {},
-                            icon: const Icon(Icons.hearing_rounded, size: 17),
-                            label: const Text('实时试听'),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 2,
-                    child: LiquidPressEffect(
-                      onTap: ctrl.isSavingEqSlot ? null : ctrl.saveEqToEarbudFlash,
-                      child: AbsorbPointer(
-                        child: SizedBox(
-                          width: double.infinity,
-                          child: FilledButton.icon(
-                            onPressed: ctrl.isSavingEqSlot ? null : () {},
-                            icon: ctrl.isSavingEqSlot
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                  )
-                                : const Icon(Icons.bolt_rounded, size: 18),
-                            label: Text(ctrl.isSavingEqSlot ? '正在写入双耳闪存...' : '永久写入双耳 DSP'),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+                }),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
 
-        // Curated Presets & Share/Import/Export
-        LiquidGlassCard(
+        // 空间音频（仅在已连接耳机芯片支持硬件陀螺仪时显示）
+        if (ctrl.supportsSpatialAudio) ...[
+          _GlassCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const _SectionHeader(icon: Icons.surround_sound_rounded, title: '空间音频'),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    const Text(
+                      '空间音频',
+                      style: TextStyle(fontSize: 14, color: Color(0xFF1C1C1E)),
+                    ),
+                    const Spacer(),
+                    _LiquidGlassMenuButton<HeadTrackingMode>(
+                      currentLabel: s.headTracking == HeadTrackingMode.headTracked
+                          ? '头部追踪'
+                          : s.headTracking == HeadTrackingMode.fixed
+                              ? '固定'
+                              : '关闭',
+                      options: const [
+                        _LiquidMenuOption(
+                          value: HeadTrackingMode.off,
+                          label: '关闭',
+                          icon: Icons.block_rounded,
+                        ),
+                        _LiquidMenuOption(
+                          value: HeadTrackingMode.fixed,
+                          label: '固定',
+                          icon: Icons.surround_sound_rounded,
+                        ),
+                        _LiquidMenuOption(
+                          value: HeadTrackingMode.headTracked,
+                          label: '头部追踪',
+                          icon: Icons.track_changes_rounded,
+                        ),
+                      ],
+                      selectedValue: s.headTracking,
+                      onSelected: (mode) => ctrl.stageSpatialMode(mode),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => ctrl.stageYfySetting(
+                          YfySettingId.gyroCalibrate,
+                          1,
+                        ),
+                        icon: const Icon(Icons.compass_calibration_rounded, size: 17),
+                        label: const Text('陀螺仪校准'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => ctrl.stageYfySetting(
+                          YfySettingId.gyroSync,
+                          1,
+                        ),
+                        icon: const Icon(Icons.sync_rounded, size: 17),
+                        label: const Text('双耳追踪居中'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
+
+        // 独立卡片：一拖二与低延迟（修复开关动画 & 延迟提交）
+        _GlassCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _SectionHeader(icon: Icons.devices_rounded, title: ctrl.supportsEmpMultipoint ? '一拖二与低延迟' : '低延迟模式'),
+              const SizedBox(height: 6),
+              if (ctrl.supportsEmpMultipoint)
+                LiquidGlassSwitchRow(
+                  title: const Text(
+                    '双设备一拖二无缝切换 (EMP Multipoint)',
+                    style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
+                  ),
+                  subtitle: Text(
+                    '切换策略: ${s.empMode == EmpSwitchMode.smart ? "智能音频优先" : "标准抢占"}',
+                    style: const TextStyle(color: Color(0xFF8E8E93), fontSize: 12),
+                  ),
+                  value: s.empEnabled,
+                  onChanged: (v) => ctrl.stageYfySetting(
+                    YfySettingId.empMultipoint,
+                    v ? 1 : 2,
+                  ),
+                ),
+              LiquidGlassSwitchRow(
+                title: const Text(
+                  '游戏超低延迟模式 (Game Mode)',
+                  style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
+                ),
+                subtitle: Text(
+                  ctrl.a2dpGameMs != null
+                      ? '当前硬件 A2DP 缓冲: 普通 ${ctrl.a2dpNormalMs}ms / 游戏 ${ctrl.a2dpGameMs}ms'
+                      : '缩短蓝牙音频缓冲延迟，音画同步',
+                  style: const TextStyle(color: Color(0xFF8E8E93), fontSize: 12),
+                ),
+                value: s.gameMode,
+                onChanged: (v) => ctrl.stageYfySetting(
+                  YfySettingId.gameMode,
+                  v ? 1 : 0,
+                ),
+              ),
+              if (ctrl.a2dpGameMs != null) _LatencyQuickTuner(ctrl: ctrl),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // Stem Force / Tap Gestures & Sensitivity Calibration
+        _GlassCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const _SectionHeader(icon: Icons.touch_app_rounded, title: '压感手势与入耳灵敏度校准'),
+              const SizedBox(height: 8),
+              _DropdownSettingRow(
+                title: '左耳长按压感切换',
+                value: s.pressL.clamp(0, pressSensorCycleLabels.length - 1),
+                items: List.generate(
+                  pressSensorCycleLabels.length,
+                  (i) => DropdownMenuItem(value: i, child: Text(pressSensorCycleLabels[i])),
+                ),
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.pressSensorL, v),
+              ),
+              _DropdownSettingRow(
+                title: '右耳长按压感切换',
+                value: s.pressR.clamp(0, pressSensorCycleLabels.length - 1),
+                items: List.generate(
+                  pressSensorCycleLabels.length,
+                  (i) => DropdownMenuItem(value: i, child: Text(pressSensorCycleLabels[i])),
+                ),
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.pressSensorR, v),
+              ),
+              _DropdownSettingRow(
+                title: '左耳双击操作',
+                value: tapActionLabels.containsKey(s.doubleTapL) ? s.doubleTapL : 1,
+                items: tapActionLabels.entries
+                    .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
+                    .toList(),
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.doubleTapL, v),
+              ),
+              _DropdownSettingRow(
+                title: '右耳双击操作',
+                value: tapActionLabels.containsKey(s.doubleTapR) ? s.doubleTapR : 1,
+                items: tapActionLabels.entries
+                    .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
+                    .toList(),
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.doubleTapR, v),
+              ),
+              _DropdownSettingRow(
+                title: '左耳三击操作',
+                value: tapActionLabels.containsKey(s.tripleTapL) ? s.tripleTapL : 2,
+                items: tapActionLabels.entries
+                    .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
+                    .toList(),
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.tripleTapL, v),
+              ),
+              _DropdownSettingRow(
+                title: '右耳三击操作',
+                value: tapActionLabels.containsKey(s.tripleTapR) ? s.tripleTapR : 3,
+                items: tapActionLabels.entries
+                    .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
+                    .toList(),
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.tripleTapR, v),
+              ),
+              const Divider(height: 22, color: Color(0xFFE5E5EA)),
+              _CommitSliderRow(
+                label: '左耳压感力度灵敏度',
+                value: s.pressSensitivityL.toDouble(),
+                unit: '%',
+                onCommit: (v) => ctrl.stageYfySetting(YfySettingId.pressSensitivityL, v.round()),
+              ),
+              _CommitSliderRow(
+                label: '右耳压感力度灵敏度',
+                value: s.pressSensitivityR.toDouble(),
+                unit: '%',
+                onCommit: (v) => ctrl.stageYfySetting(YfySettingId.pressSensitivityR, v.round()),
+              ),
+              LiquidGlassSwitchRow(
+                title: const Text(
+                  '光学 / 电容入耳检测 (取下暂停，戴上播放)',
+                  style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
+                ),
+                value: s.inEarDetection,
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.inEarDetection, v ? 1 : 0),
+              ),
+              if (s.inEarDetection) ...[
+                _CommitSliderRow(
+                  label: '左耳入耳感应阈值',
+                  value: s.inEarSensitivityL.toDouble(),
+                  unit: '%',
+                  onCommit: (v) => ctrl.stageYfySetting(YfySettingId.inEarSensitivityL, v.round()),
+                ),
+                _CommitSliderRow(
+                  label: '右耳入耳感应阈值',
+                  value: s.inEarSensitivityR.toDouble(),
+                  unit: '%',
+                  onCommit: (v) => ctrl.stageYfySetting(YfySettingId.inEarSensitivityR, v.round()),
+                ),
+              ],
+              LiquidGlassSwitchRow(
+                title: const Text(
+                  '防误触：仅佩戴入耳时响应柄部按压',
+                  style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
+                ),
+                value: s.touchWhileWorn,
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.touchWhileWorn, v ? 1 : 0),
+              ),
+              if (ctrl.supportsHeadGestures)
+                LiquidGlassSwitchRow(
+                  title: const Text(
+                    '头部动作接听/拒接来电 (点头接听，摇头挂断)',
+                    style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
+                  ),
+                  value: s.headGestures,
+                  onChanged: (v) => ctrl.stageYfySetting(
+                    YfySettingId.headGestures,
+                    v ? 0x10 : 0x00,
+                  ),
+                ),
+              LiquidGlassSwitchRow(
+                title: const Text(
+                  '充电仓开盖/充电提示音',
+                  style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
+                ),
+                value: s.caseChime,
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.caseChime, v ? 1 : 0),
+              ),
+              LiquidGlassSwitchRow(
+                title: const Text(
+                  '语音唤醒 ("嘿 Siri")',
+                  style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
+                ),
+                value: s.heySiri,
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.heySiri, v ? 1 : 0),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+      ],
+    );
+  }
+}
+
+class _DisconnectedLanding extends StatelessWidget {
+  final StudioController ctrl;
+
+  const _DisconnectedLanding({required this.ctrl});
+
+  static const List<_LiquidMenuOption<String>> _transportOptions = [
+    _LiquidMenuOption(
+      value: 'auto',
+      label: '智能双栈',
+      subtitle: '自动选择最优通道',
+      icon: Icons.auto_awesome_rounded,
+    ),
+    _LiquidMenuOption(
+      value: 'spp',
+      label: 'RFCOMM 高速',
+      subtitle: 'Android 优先高速直连',
+      icon: Icons.speed_rounded,
+    ),
+    _LiquidMenuOption(
+      value: 'ble',
+      label: 'BLE GATT',
+      subtitle: '低功耗蓝牙通用通道',
+      icon: Icons.bluetooth_rounded,
+    ),
+  ];
+
+  String _currentTransportLabel(String value) {
+    return _transportOptions
+        .firstWhere((e) => e.value == value, orElse: () => _transportOptions.first)
+        .label;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
+      children: [
+        _GlassCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  const Icon(Icons.library_music_rounded, size: 19, color: Color(0xFF007AFF)),
-                  const SizedBox(width: 8),
-                  const Expanded(
-                    child: Text(
-                      '1563E Pro3 声学靶向预设',
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF1C1C1E),
+                  // 标记 2：替换为图三白色主体图标，配合 iOS 26 蓝紫液态玻璃底避免与白底融合
+                  Container(
+                    width: 56,
+                    height: 56,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF007AFF), Color(0xFF5856D6)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
                       ),
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF007AFF).withValues(alpha: 0.28),
+                          blurRadius: 14,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: Image.asset(
+                      'assets/icons/icon_connect_logo.png',
+                      fit: BoxFit.contain,
                     ),
                   ),
-                  IconButton(
-                    tooltip: '复制调音分享码',
-                    onPressed: () {
-                      final code = ctrl.exportCurrentEqCode();
-                      Clipboard.setData(ClipboardData(text: code));
-                      ctrl.showMessage('已复制 TP1 调音码到剪贴板');
-                    },
-                    icon: const Icon(Icons.copy_all_rounded, size: 20, color: Color(0xFF007AFF)),
-                  ),
-                  IconButton(
-                    tooltip: '粘贴调音码',
-                    onPressed: () => _showImportDialog(context),
-                    icon: const Icon(Icons.content_paste_go_rounded, size: 20, color: Color(0xFF007AFF)),
-                  ),
-                  IconButton(
-                    tooltip: '导入 JSON 文件',
-                    onPressed: ctrl.importEqJsonFile,
-                    icon: const Icon(Icons.file_open_rounded, size: 20, color: Color(0xFF007AFF)),
-                  ),
-                  IconButton(
-                    tooltip: '导出 JSON 文件',
-                    onPressed: ctrl.exportEqJsonFile,
-                    icon: const Icon(Icons.download_rounded, size: 20, color: Color(0xFF007AFF)),
+                  const SizedBox(width: 14),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // 标记 2 右侧标题改为「连接蓝牙耳机」
+                        Text(
+                          '连接蓝牙耳机',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF1C1C1E),
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          '支持洛达 AB1563E (S82/S62)、1562AE、1571AM 等悦虎全系主板',
+                          style: TextStyle(fontSize: 12.5, color: Color(0xFF8E8E93)),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
-              ...ctrl.visiblePresets.map((p) {
-                final active = ctrl.activePresetId == p.id;
-                return Padding(
-                  key: _keyForPreset(p.id),
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: LiquidPressEffect(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () => ctrl.selectPresetItem(p),
-                    onLongPress: () => _confirmDeletePreset(context, p),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                      decoration: BoxDecoration(
-                        color: active
-                            ? const Color(0xFF007AFF).withValues(alpha: 0.1)
-                            : const Color(0xFFF2F2F7),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: active
-                              ? const Color(0xFF007AFF).withValues(alpha: 0.45)
-                              : Colors.transparent,
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  p.name,
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: active
-                                        ? const Color(0xFF007AFF)
-                                        : const Color(0xFF1C1C1E),
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  p.subtitle,
-                                  style: const TextStyle(fontSize: 11.5, color: Color(0xFF8E8E93)),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Icon(
-                            active ? Icons.check_circle_rounded : Icons.chevron_right_rounded,
-                            color: active ? const Color(0xFF007AFF) : const Color(0xFFC7C7CC),
-                          ),
-                        ],
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF2F2F7),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '连接前准备事项',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF007AFF),
                       ),
                     ),
+                    SizedBox(height: 6),
+                    Text(
+                      '1. 先在手机系统蓝牙设置中配对并连接好耳机音频\n'
+                      '2. 将左右两只耳机同时从充电仓取出\n'
+                      '3. 彻底划掉后台正在运行的官方 FlyCC / CloudCC（避免独占 RACE 通道）',
+                      style: TextStyle(fontSize: 12.5, height: 1.55, color: Color(0xFF3A3A3C)),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              // 标记 1：改为单个按钮 + 点击弹出图二样式的 iOS 26 液态玻璃二级菜单
+              if (ctrl.supportsSpp && ctrl.supportsBle) ...[
+                Row(
+                  children: [
+                    const Text(
+                      '蓝牙协议栈',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: Color(0xFF1C1C1E),
+                      ),
+                    ),
+                    const Spacer(),
+                    _LiquidGlassMenuButton<String>(
+                      currentLabel: _currentTransportLabel(ctrl.preferredTransport),
+                      selectedValue: ctrl.preferredTransport,
+                      options: _transportOptions,
+                      onSelected: ctrl.setPreferredTransport,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+              ],
+              // 已移除「1563E 虚拟真机」按钮，扫描按钮改为全宽
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: FilledButton.icon(
+                  onPressed: ctrl.isConnecting
+                      ? null
+                      : (ctrl.isScanning ? ctrl.stopScan : ctrl.refreshPairedAndScan),
+                  icon: Icon(
+                    ctrl.isScanning ? Icons.stop_rounded : Icons.bluetooth_searching_rounded,
                   ),
-                );
-              }),
+                  label: Text(
+                    ctrl.isScanning ? '停止扫描' : '扫描已配对与附近悦虎耳机',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
             ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (ctrl.isConnecting)
+          const Padding(
+            padding: EdgeInsets.all(28),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (ctrl.discoveredDevices.isEmpty)
+          _GlassCard(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 20),
+              child: Column(
+                children: [
+                  const Icon(
+                    Icons.headphones_battery_rounded,
+                    size: 42,
+                    color: Color(0xFFC7C7CC),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    '点击上方「扫描已配对与附近悦虎耳机」开始连接',
+                    style: TextStyle(fontSize: 13.5, color: Color(0xFF6C6C70)),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    ctrl.platformName == 'ios'
+                        ? 'iOS 端采用洛达 CoreBluetooth BLE GATT 免 MFi 直连协议'
+                        : 'Android 端优先采用悦虎原厂 RFCOMM SPP 高速通道，自动回退 BLE GATT',
+                    style: const TextStyle(fontSize: 11.5, color: Color(0xFF8E8E93)),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          _GlassCard(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+                  child: Text(
+                    '发现设备 (${ctrl.discoveredDevices.length})',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF8E8E93),
+                    ),
+                  ),
+                ),
+                ...List.generate(ctrl.discoveredDevices.length, (i) {
+                  final dev = ctrl.discoveredDevices[i];
+                  return Column(
+                    children: [
+                      if (i > 0)
+                        const Divider(
+                          height: 1,
+                          indent: 68,
+                          color: Color(0xFFE5E5EA),
+                        ),
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                        leading: CircleAvatar(
+                          backgroundColor: dev.hasAirohaUuid
+                              ? const Color(0xFF007AFF).withValues(alpha: 0.12)
+                              : const Color(0xFFF2F2F7),
+                          child: Icon(
+                            dev.transport == 'ble'
+                                ? Icons.bluetooth_rounded
+                                : Icons.headphones_rounded,
+                            color: dev.hasAirohaUuid
+                                ? const Color(0xFF007AFF)
+                                : const Color(0xFF8E8E93),
+                          ),
+                        ),
+                        title: Text(
+                          dev.name,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF1C1C1E),
+                          ),
+                        ),
+                        subtitle: Text(
+                          '${dev.transport.toUpperCase()} · ${dev.bonded ? "系统已配对" : "附近广播"}${dev.hasAirohaUuid ? " · 已识别洛达 RACE 服务" : ""}',
+                          style: const TextStyle(fontSize: 12, color: Color(0xFF8E8E93)),
+                        ),
+                        trailing: FilledButton.tonal(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF007AFF).withValues(alpha: 0.12),
+                            foregroundColor: const Color(0xFF007AFF),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                          ),
+                          onPressed: () => ctrl.connectRealDevice(dev),
+                          child: const Text(
+                            '连接',
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                }),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// iOS 26 液态玻璃二级菜单选项模型
+class _LiquidMenuOption<T> {
+  final T value;
+  final String label;
+  final String? subtitle;
+  final IconData icon;
+
+  const _LiquidMenuOption({
+    required this.value,
+    required this.label,
+    required this.icon,
+    this.subtitle,
+  });
+}
+
+/// 单个液态玻璃按钮：点击后弹出类似图二 iOS 26 液态玻璃毛玻璃二级菜单
+class _LiquidGlassMenuButton<T> extends StatefulWidget {
+  final String currentLabel;
+  final T selectedValue;
+  final List<_LiquidMenuOption<T>> options;
+  final ValueChanged<T> onSelected;
+
+  const _LiquidGlassMenuButton({
+    required this.currentLabel,
+    required this.selectedValue,
+    required this.options,
+    required this.onSelected,
+  });
+
+  @override
+  State<_LiquidGlassMenuButton<T>> createState() => _LiquidGlassMenuButtonState<T>();
+}
+
+class _LiquidGlassMenuButtonState<T> extends State<_LiquidGlassMenuButton<T>> {
+  bool _pressed = false;
+
+  Future<void> _showLiquidMenu() async {
+    final picked = await showGeneralDialog<T>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: '关闭菜单',
+      barrierColor: Colors.black.withValues(alpha: 0.16),
+      transitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (dialogCtx, _, __) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 28),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(28),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+                child: Material(
+                  color: Colors.transparent,
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 320),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.78),
+                      borderRadius: BorderRadius.circular(28),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.92),
+                        width: 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.14),
+                          blurRadius: 36,
+                          offset: const Offset(0, 14),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
+                          child: Row(
+                            children: [
+                              Text(
+                                '请选择选项',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF6C6C70),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        ...List.generate(widget.options.length, (i) {
+                          final opt = widget.options[i];
+                          final active = opt.value == widget.selectedValue;
+                          return Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (i > 0)
+                                Divider(
+                                  height: 0.6,
+                                  indent: 20,
+                                  endIndent: 20,
+                                  color: Colors.black.withValues(alpha: 0.07),
+                                ),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(18),
+                                onTap: () => Navigator.of(dialogCtx).pop(opt.value),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        opt.icon,
+                                        size: 21,
+                                        color: active
+                                            ? const Color(0xFF007AFF)
+                                            : const Color(0xFF1C1C1E),
+                                      ),
+                                      const SizedBox(width: 14),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              opt.label,
+                                              style: TextStyle(
+                                                fontSize: 15.5,
+                                                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                                                color: active
+                                                    ? const Color(0xFF007AFF)
+                                                    : const Color(0xFF1C1C1E),
+                                              ),
+                                            ),
+                                            if (opt.subtitle != null)
+                                              Text(
+                                                opt.subtitle!,
+                                                style: const TextStyle(
+                                                  fontSize: 11.5,
+                                                  color: Color(0xFF8E8E93),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                      if (active)
+                                        const Icon(
+                                          Icons.check_rounded,
+                                          size: 20,
+                                          color: Color(0xFF007AFF),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          );
+                        }),
+                        const SizedBox(height: 6),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+      transitionBuilder: (_, animation, __, child) {
+        final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutBack);
+        return FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.9, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    );
+
+    if (picked != null) {
+      widget.onSelected(picked);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTapDown: (_) => setState(() => _pressed = true),
+      onTapUp: (_) => setState(() => _pressed = false),
+      onTapCancel: () => setState(() => _pressed = false),
+      onTap: _showLiquidMenu,
+      child: AnimatedScale(
+        scale: _pressed ? 0.94 : 1.0,
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOutCubic,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF007AFF).withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: const Color(0xFF007AFF).withValues(alpha: 0.25),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    widget.currentLabel,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF007AFF),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(
+                    Icons.unfold_more_rounded,
+                    size: 16,
+                    color: Color(0xFF007AFF),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LatencyQuickTuner extends StatefulWidget {
+  final StudioController ctrl;
+  const _LatencyQuickTuner({required this.ctrl});
+
+  @override
+  State<_LatencyQuickTuner> createState() => _LatencyQuickTunerState();
+}
+
+class _LatencyQuickTunerState extends State<_LatencyQuickTuner> {
+  late double _gameMs;
+
+  @override
+  void initState() {
+    super.initState();
+    _gameMs = (widget.ctrl.a2dpGameMs ?? 85).toDouble();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              '游戏模式底层缓冲延迟 (0xE440)',
+              style: TextStyle(fontSize: 12, color: Color(0xFF8E8E93)),
+            ),
+            Text(
+              '${_gameMs.round()} ms',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF007AFF),
+              ),
+            ),
+          ],
+        ),
+        Slider(
+          value: _gameMs.clamp(60, 140),
+          min: 60,
+          max: 140,
+          divisions: 16,
+          onChanged: (v) => setState(() => _gameMs = v),
+          onChangeEnd: (v) {
+            final normal = widget.ctrl.a2dpNormalMs ?? 140;
+            widget.ctrl.setA2dpLatency(normal, v.round());
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _GlassCard extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+
+  const _GlassCard({
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(22),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        child: Container(
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.95),
+              width: 1.0,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          padding: padding,
+          child: Material(
+            type: MaterialType.transparency,
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  final IconData icon;
+  final String title;
+
+  const _SectionHeader({required this.icon, required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 19, color: const Color(0xFF007AFF)),
+        const SizedBox(width: 8),
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: Color(0xFF1C1C1E),
           ),
         ),
       ],
@@ -718,176 +1241,68 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
   }
 }
 
-class _ParametricBandEditor extends StatelessWidget {
-  final StudioController ctrl;
-  final int selectedIdx;
-  final EqBand band;
+class _BatteryTile extends StatelessWidget {
+  final String label;
+  final int? percent;
+  final bool charging;
+  final IconData icon;
 
-  const _ParametricBandEditor({
-    required this.ctrl,
-    required this.selectedIdx,
-    required this.band,
+  const _BatteryTile({
+    required this.label,
+    required this.percent,
+    required this.charging,
+    required this.icon,
   });
 
   @override
   Widget build(BuildContext context) {
-    return LiquidGlassCard(
-      padding: const EdgeInsets.all(14),
+    final pct = percent;
+    final color = pct == null
+        ? const Color(0xFF8E8E93)
+        : pct <= 20
+            ? const Color(0xFFFF3B30)
+            : const Color(0xFF34C759);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF2F2F7),
+        borderRadius: BorderRadius.circular(14),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: List.generate(ctrl.eqBands.length, (i) {
-                final b = ctrl.eqBands[i];
-                final active = i == selectedIdx;
-                final fLabel = b.freq >= 1000
-                    ? '${(b.freq / 1000).toStringAsFixed(b.freq % 1000 == 0 ? 0 : 1)}k'
-                    : '${b.freq.round()}';
-                return Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: LiquidPressEffect(
-                    borderRadius: BorderRadius.circular(999),
-                    onTap: () {
-                      ctrl.selectedBandIndex = i;
-                      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-                      ctrl.notifyListeners();
-                    },
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 160),
-                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: active ? const Color(0xFF007AFF) : const Color(0xFFF2F2F7),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        'B${i + 1} · $fLabel',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                          color: active ? Colors.white : const Color(0xFF3A3A3C),
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              }),
-            ),
-          ),
-          const SizedBox(height: 12),
           Row(
             children: [
-              Text(
-                '频段 B${selectedIdx + 1}',
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF1C1C1E),
+              Icon(icon, size: 15, color: const Color(0xFF8E8E93)),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(fontSize: 11, color: Color(0xFF8E8E93)),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-              const Spacer(),
-              ...BandFilterType.values.map((t) {
-                final label = t == BandFilterType.lowshelf
-                    ? '低架'
-                    : t == BandFilterType.highshelf
-                        ? '高架'
-                        : '峰值';
-                final active = band.type == t;
-                return Padding(
-                  padding: const EdgeInsets.only(left: 4),
-                  child: LiquidPressEffect(
-                    borderRadius: BorderRadius.circular(999),
-                    onTap: () => ctrl.updateBand(selectedIdx, band.copyWith(type: t)),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 160),
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: active
-                            ? const Color(0xFF007AFF).withValues(alpha: 0.14)
-                            : const Color(0xFFF2F2F7),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                          color: active ? const Color(0xFF007AFF) : const Color(0xFF6C6C70),
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              }),
-              const SizedBox(width: 6),
-              LiquidGlassSwitch(
-                value: band.enabled,
-                onChanged: (v) => ctrl.updateBand(selectedIdx, band.copyWith(enabled: v)),
-              ),
+              if (charging) const Icon(Icons.bolt_rounded, size: 15, color: Color(0xFFFF9500)),
             ],
           ),
-          const SizedBox(height: 8),
-
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('增益 (Gain)', style: TextStyle(fontSize: 12.5, color: Color(0xFF3A3A3C))),
-              Text(
-                '${band.gain >= 0 ? "+" : ""}${band.gain.toStringAsFixed(1)} dB',
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF007AFF)),
-              ),
-            ],
-          ),
-          Slider(
-            value: band.gain.clamp(-12.0, 12.0),
-            min: -12.0,
-            max: 12.0,
-            divisions: 240,
-            onChanged: (v) => ctrl.updateBand(
-              selectedIdx,
-              band.copyWith(gain: (v * 10).round() / 10.0),
+          const SizedBox(height: 6),
+          Text(
+            pct != null ? '$pct%' : '未在位',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: pct != null ? const Color(0xFF1C1C1E) : const Color(0xFF8E8E93),
             ),
           ),
-
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('中心频点 (Frequency)', style: TextStyle(fontSize: 12.5, color: Color(0xFF3A3A3C))),
-              Text(
-                '${band.freq.round()} Hz',
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF007AFF)),
-              ),
-            ],
-          ),
-          Slider(
-            value: PeqCurveChart.freqToNormX(band.freq),
-            min: 0.0,
-            max: 1.0,
-            onChanged: (nx) => ctrl.updateBand(
-              selectedIdx,
-              band.copyWith(freq: PeqCurveChart.normXToFreq(nx).roundToDouble()),
-            ),
-          ),
-
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('品质因数带宽 (Q 值)', style: TextStyle(fontSize: 12.5, color: Color(0xFF3A3A3C))),
-              Text(
-                band.q.toStringAsFixed(2),
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF007AFF)),
-              ),
-            ],
-          ),
-          Slider(
-            value: band.q.clamp(0.3, 10.0),
-            min: 0.3,
-            max: 10.0,
-            divisions: 194,
-            onChanged: (v) => ctrl.updateBand(
-              selectedIdx,
-              band.copyWith(q: (v * 100).round() / 100.0),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: pct != null ? (pct / 100.0).clamp(0.0, 1.0) : 0.0,
+              minHeight: 5,
+              backgroundColor: const Color(0xFFD1D1D6),
+              valueColor: AlwaysStoppedAnimation(color),
             ),
           ),
         ],
@@ -896,51 +1311,214 @@ class _ParametricBandEditor extends StatelessWidget {
   }
 }
 
-class _TenBandFaderOverview extends StatelessWidget {
-  final StudioController ctrl;
+class _AncModeButton extends StatefulWidget {
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
 
-  const _TenBandFaderOverview({required this.ctrl});
+  const _AncModeButton({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  State<_AncModeButton> createState() => _AncModeButtonState();
+}
+
+class _AncModeButtonState extends State<_AncModeButton> {
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
-    return LiquidGlassCard(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
-      child: SizedBox(
-        height: 220,
-        child: Row(
-          children: List.generate(ctrl.eqBands.length, (i) {
-            final b = ctrl.eqBands[i];
-            final fLabel = b.freq >= 1000
-                ? '${(b.freq / 1000).toStringAsFixed(b.freq % 1000 == 0 ? 0 : 1)}k'
-                : '${b.freq.round()}';
-            return Expanded(
-              child: Column(
-                children: [
-                  Text(
-                    '${b.gain >= 0 ? "+" : ""}${b.gain.toStringAsFixed(1)}',
-                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF007AFF)),
-                  ),
-                  Expanded(
-                    child: RotatedBox(
-                      quarterTurns: 3,
-                      child: Slider(
-                        value: b.gain.clamp(-12.0, 12.0),
-                        min: -12.0,
-                        max: 12.0,
-                        onChanged: (v) {
-                          ctrl.selectedBandIndex = i;
-                          ctrl.updateBand(i, b.copyWith(gain: (v * 10).round() / 10.0));
-                        },
+    return Expanded(
+      child: GestureDetector(
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        onTap: widget.onTap,
+        child: AnimatedScale(
+          scale: _pressed ? 0.93 : 1.0,
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.easeOutCubic,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            decoration: BoxDecoration(
+              gradient: widget.selected
+                  ? const LinearGradient(
+                      colors: [Color(0xFF007AFF), Color(0xFF5856D6)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    )
+                  : null,
+              color: widget.selected ? null : const Color(0xFFF2F2F7),
+              borderRadius: BorderRadius.circular(14),
+              boxShadow: widget.selected
+                  ? [
+                      BoxShadow(
+                        color: const Color(0xFF007AFF).withValues(alpha: 0.25),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
                       ),
-                    ),
+                    ]
+                  : null,
+            ),
+            child: Column(
+              children: [
+                Icon(
+                  widget.icon,
+                  size: 22,
+                  color: widget.selected ? Colors.white : const Color(0xFF6C6C70),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  widget.label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: widget.selected ? FontWeight.w700 : FontWeight.w500,
+                    color: widget.selected ? Colors.white : const Color(0xFF3A3A3C),
                   ),
-                  Text(fLabel, style: const TextStyle(fontSize: 10, color: Color(0xFF8E8E93))),
-                ],
-              ),
-            );
-          }),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
+    );
+  }
+}
+
+class _DropdownSettingRow extends StatelessWidget {
+  final String title;
+  final int value;
+  final List<DropdownMenuItem<int>> items;
+  final ValueChanged<int> onChanged;
+
+  const _DropdownSettingRow({
+    required this.title,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+  });
+
+  String _labelOf(DropdownMenuItem<int> item) {
+    final child = item.child;
+    if (child is Text && child.data != null) return child.data!;
+    return item.value?.toString() ?? '';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final options = items
+        .where((e) => e.value != null)
+        .map((e) => LiquidMenuOption<int>(
+              value: e.value!,
+              label: _labelOf(e),
+              icon: Icons.touch_app_rounded,
+            ))
+        .toList();
+    final matched = items.firstWhere(
+      (e) => e.value == value,
+      orElse: () => items.first,
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 4,
+            child: Text(
+              title,
+              style: const TextStyle(fontSize: 13.5, color: Color(0xFF1C1C1E)),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 5,
+            child: LiquidGlassMenuButton<int>(
+              currentLabel: _labelOf(matched),
+              options: options,
+              selectedValue: value,
+              onSelected: onChanged,
+              expand: true,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CommitSliderRow extends StatefulWidget {
+  final String label;
+  final double value;
+  final String unit;
+  final ValueChanged<double> onCommit;
+
+  const _CommitSliderRow({
+    required this.label,
+    required this.value,
+    required this.unit,
+    required this.onCommit,
+  });
+
+  @override
+  State<_CommitSliderRow> createState() => _CommitSliderRowState();
+}
+
+class _CommitSliderRowState extends State<_CommitSliderRow> {
+  late double _val;
+  bool _dragging = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _val = widget.value;
+  }
+
+  @override
+  void didUpdateWidget(covariant _CommitSliderRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_dragging) {
+      _val = widget.value;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(widget.label, style: const TextStyle(fontSize: 13.5, color: Color(0xFF1C1C1E))),
+            Text(
+              '${_val.round()}${widget.unit}',
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF007AFF),
+              ),
+            ),
+          ],
+        ),
+        Slider(
+          value: _val.clamp(0, 100),
+          min: 0,
+          max: 100,
+          onChangeStart: (_) => _dragging = true,
+          onChanged: (v) => setState(() => _val = v),
+          onChangeEnd: (v) {
+            _dragging = false;
+            widget.onCommit(v);
+          },
+        ),
+      ],
     );
   }
 }
