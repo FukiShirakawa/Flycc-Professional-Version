@@ -17,6 +17,84 @@ class PeqStudioTab extends StatefulWidget {
 
 class _PeqStudioTabState extends State<PeqStudioTab> {
   bool _showQuickSliders = false;
+  final Map<String, GlobalKey> _presetKeys = {};
+
+  GlobalKey _keyForPreset(String id) {
+    return _presetKeys.putIfAbsent(id, () => GlobalKey());
+  }
+
+  void _scrollToPreset(String id) {
+    final key = _presetKeys[id];
+    final ctx = key?.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeOutCubic,
+        alignment: 0.25,
+      );
+    }
+  }
+
+  void _showSlotTp1Popup(BuildContext context, int slot, String tp1Code) {
+    showLiquidGlassDialog<void>(
+      context: context,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '槽位 #$slot · TP1 调音码',
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF1C1C1E),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF2F2F7),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: SelectableText(
+                tp1Code,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontFamily: 'monospace',
+                  color: Color(0xFF1C1C1E),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('关闭'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: tp1Code));
+                    widget.ctrl.showMessage('已复制槽位 #$slot 的 TP1 调音码');
+                    Navigator.pop(ctx);
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 16),
+                  label: const Text('复制 TP1 码'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   void _showImportDialog(BuildContext context) {
     final nameCtrl = TextEditingController();
@@ -178,7 +256,7 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      '1563E Pro3 底层 10 段参量均衡器 (PEQ)',
+                      'Air Pods Pro 底层 10 段参量均衡器（PEQ）',
                       style: TextStyle(
                         fontSize: 14.5,
                         fontWeight: FontWeight.w700,
@@ -188,7 +266,7 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
                     const SizedBox(height: 3),
                     Text(
                       ctrl.isConnected
-                          ? '已绕过官方 FlyCC 锁定：直通 RACE 0x0E03 DSP 实时试听 + 双耳闪存断电记忆'
+                          ? '已绕过官方锁定：直通 RACE 0x0E03 DSP 实时试听 + 双耳闪存断电记忆'
                           : '可先自由绘制频响曲线，连接 1563E Pro3 后一键写入耳机 DSP 永久记忆',
                       style: const TextStyle(fontSize: 11.5, color: Color(0xFF6C6C70)),
                     ),
@@ -329,7 +407,7 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
                       ),
                     ),
                   ),
-                  Switch.adaptive(
+                  LiquidGlassSwitch(
                     value: ctrl.liveRealtimePreview,
                     onChanged: (v) {
                       ctrl.liveRealtimePreview = v;
@@ -391,6 +469,67 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 8),
+              Builder(
+                builder: (ctx) {
+                  final slot = ctrl.targetFlashSlot;
+                  final rec = ctrl.getSlotRecord(slot);
+                  final matched = ctrl.getSlotMatchedPreset(slot);
+                  final display = matched?.name ?? (rec != null ? '其他' : '暂未记录（写入后自动识别）');
+                  return LiquidPressEffect(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () {
+                      if (matched != null) {
+                        _scrollToPreset(matched.id);
+                      } else if (rec != null) {
+                        _showSlotTp1Popup(ctx, slot, rec.tp1Code);
+                      }
+                    },
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF2F2F7),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            matched != null
+                                ? Icons.library_music_rounded
+                                : rec != null
+                                    ? Icons.code_rounded
+                                    : Icons.info_outline_rounded,
+                            size: 15,
+                            color: const Color(0xFF007AFF),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '当前槽$slot：$display',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: Color(0xFF3A3A3C),
+                              ),
+                            ),
+                          ),
+                          if (matched != null || rec != null)
+                            Icon(
+                              matched != null
+                                  ? Icons.arrow_downward_rounded
+                                  : Icons.unfold_more_rounded,
+                              size: 15,
+                              color: const Color(0xFF007AFF),
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
               ),
               const SizedBox(height: 12),
               Row(
@@ -489,6 +628,7 @@ class _PeqStudioTabState extends State<PeqStudioTab> {
               ...ctrl.visiblePresets.map((p) {
                 final active = ctrl.activePresetId == p.id;
                 return Padding(
+                  key: _keyForPreset(p.id),
                   padding: const EdgeInsets.only(bottom: 8),
                   child: LiquidPressEffect(
                     borderRadius: BorderRadius.circular(14),
@@ -653,7 +793,7 @@ class _ParametricBandEditor extends StatelessWidget {
                 );
               }),
               const SizedBox(width: 6),
-              Switch.adaptive(
+              LiquidGlassSwitch(
                 value: band.enabled,
                 onChanged: (v) => ctrl.updateBand(selectedIdx, band.copyWith(enabled: v)),
               ),
