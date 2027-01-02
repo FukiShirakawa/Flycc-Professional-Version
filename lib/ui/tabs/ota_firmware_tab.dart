@@ -227,8 +227,7 @@ class _OtaFirmwareTabState extends State<OtaFirmwareTab> {
               ],
 
               const SizedBox(height: 10),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
+              LiquidGlassSwitchRow(
                 title: const Text(
                   '自制固件开发者模式 (允许自定义版本号跨代刷入)',
                   style: TextStyle(fontSize: 13.5, color: Color(0xFF1C1C1E)),
@@ -246,8 +245,7 @@ class _OtaFirmwareTabState extends State<OtaFirmwareTab> {
                         ctrl.notifyListeners();
                       },
               ),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
+              LiquidGlassSwitchRow(
                 title: const Text(
                   '单机 / 单耳恢复模式 (仅刷当前直连单耳)',
                   style: TextStyle(fontSize: 13.5, color: Color(0xFF1C1C1E)),
