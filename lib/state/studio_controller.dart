@@ -674,21 +674,49 @@ class StudioController extends ChangeNotifier {
         await ctrl.setSpatialMode(spatialToApply);
         await Future.delayed(const Duration(milliseconds: 90));
       }
+      final hadEmpToggle = entries.containsKey(YfySettingId.empMultipoint);
+      final targetEmpVal = entries[YfySettingId.empMultipoint];
+      bool empWarning = false;
+      String? empWarnMsg;
+
       for (final e in entries.entries) {
         await ctrl.setSetting(e.key, e.value);
         await Future.delayed(const Duration(milliseconds: 90));
       }
-      await Future.delayed(const Duration(milliseconds: 180));
-      final updated = await ctrl.readSettings();
+      await Future.delayed(const Duration(milliseconds: 220));
+      var updated = await ctrl.readSettings();
+
+      // 一拖二 (Setting 36) 兼容回读校验：部分固件关闭用 0 而不是 2
+      if (hadEmpToggle && targetEmpVal != null && updated != null) {
+        final rawLen = updated.raw.length;
+        if (rawLen <= YfySettingId.empMultipoint) {
+          empWarning = true;
+          empWarnMsg = '当前耳机固件未返回一拖二状态字节 (raw长度 $rawLen < 37)，已发送指令但无法回读确认';
+        } else {
+          final wantEnabled = targetEmpVal == 1;
+          if (updated.empEnabled != wantEnabled && !wantEnabled) {
+            // 关闭时用 2 未生效，自动回退尝试 0
+            await ctrl.setSetting(YfySettingId.empMultipoint, 0);
+            await Future.delayed(const Duration(milliseconds: 220));
+            final retryRead = await ctrl.readSettings();
+            if (retryRead != null) updated = retryRead;
+          }
+          if (updated.empEnabled != wantEnabled) {
+            empWarning = true;
+            empWarnMsg = '耳机未响应一拖二${wantEnabled ? "开启" : "关闭"}指令 (当前回读字节: ${updated.raw[YfySettingId.empMultipoint]})';
+          }
+        }
+      }
+
       if (updated != null) {
         YfySettings merged = updated;
         if (ancToApply != null) merged = _withOptimisticAnc(merged, ancToApply);
         if (spatialToApply != null) merged = _withOptimisticSpatial(merged, spatialToApply);
         for (final e in entries.entries) {
+          // 仅对固件不回传的扩展开关做乐观合并；empMultipoint 必须以真实回读为准！
           final isExtendedToggle = e.key == YfySettingId.conversationAwareness ||
               e.key == YfySettingId.adaptiveAnc ||
               e.key == YfySettingId.vividTransparency ||
-              e.key == YfySettingId.empMultipoint ||
               e.key == YfySettingId.gameMode;
           if (isExtendedToggle) {
             merged = _withOptimisticSetting(merged, e.key, e.value);
@@ -696,7 +724,11 @@ class StudioController extends ChangeNotifier {
         }
         settings = merged;
       }
-      showMessage('修改成功');
+      if (empWarning && empWarnMsg != null) {
+        showMessage(empWarnMsg, error: true);
+      } else {
+        showMessage('修改成功');
+      }
       notifyListeners();
     } catch (e) {
       showMessage('修改失败: $e', error: true);
