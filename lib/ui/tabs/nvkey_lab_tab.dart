@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../protocol/race_protocol.dart';
 import '../../state/studio_controller.dart';
+import '../widgets/liquid_glass.dart';
 
 class NvkeyLabTab extends StatefulWidget {
   final StudioController ctrl;
@@ -205,8 +206,7 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
                 ],
               ),
               const SizedBox(height: 8),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
+              LiquidGlassSwitchRow(
                 title: const Text(
                   'iOS 开盖原生弹窗与设备信息模拟 (Setting 3 + 0xFB00)',
                   style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14),
@@ -452,8 +452,7 @@ class _NvkeyLabTabState extends State<NvkeyLabTab> {
                   style: const TextStyle(fontSize: 11.5, color: Color(0xFF1D8348)),
                 ),
               ],
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
+              LiquidGlassSwitchRow(
                 title: const Text(
                   '通过 0x0D01 AWS 中继同时写入副耳',
                   style: TextStyle(fontSize: 13, color: Color(0xFF1C1C1E)),
