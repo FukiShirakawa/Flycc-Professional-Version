@@ -47,47 +47,34 @@ class HomeControlsTab extends StatelessWidget {
                         ),
                       ],
                     ),
-                    child: const Icon(Icons.headphones_rounded, color: Colors.white, size: 24),
+                    child: Image.asset(
+                      'assets/icons/icon_connect_logo.png',
+                      width: 24,
+                      height: 24,
+                      fit: BoxFit.contain,
+                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                info.bluetoothName ?? info.modelDisplayName,
-                                style: const TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w700,
-                                  color: Color(0xFF1C1C1E),
-                                ),
-                                overflow: TextOverflow.ellipsis,
+                        SizedBox(
+                          width: double.infinity,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              info.bluetoothName ?? info.modelDisplayName,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF1C1C1E),
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            if (info.is1563E)
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF007AFF).withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(
-                                    color: const Color(0xFF007AFF).withValues(alpha: 0.28),
-                                  ),
-                                ),
-                                child: const Text(
-                                  '1563E 专优适配',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF007AFF),
-                                  ),
-                                ),
-                              ),
-                          ],
+                          ),
                         ),
                         const SizedBox(height: 3),
                         Text(
@@ -210,11 +197,7 @@ class HomeControlsTab extends StatelessWidget {
                             ? const Color(0xFF007AFF).withValues(alpha: 0.4)
                             : Colors.transparent,
                       ),
-                      onSelected: (_) => ctrl.updateYfySetting(
-                        YfySettingId.ancFilter,
-                        e.key,
-                        label: e.value,
-                      ),
+                      onSelected: (_) => ctrl.stageYfySetting(YfySettingId.ancFilter, e.key),
                     );
                   }).toList(),
                 ),
@@ -227,11 +210,7 @@ class HomeControlsTab extends StatelessWidget {
                   style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
                 ),
                 value: s.conversationAwareness,
-                onChanged: (v) => ctrl.updateYfySetting(
-                  YfySettingId.conversationAwareness,
-                  v ? 1 : 2,
-                  label: '对话感知 ${v ? "开启" : "关闭"}',
-                ),
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.conversationAwareness, v ? 1 : 2),
               ),
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
@@ -240,11 +219,7 @@ class HomeControlsTab extends StatelessWidget {
                   style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
                 ),
                 value: s.adaptiveAnc,
-                onChanged: (v) => ctrl.updateYfySetting(
-                  YfySettingId.adaptiveAnc,
-                  v ? 1 : 0,
-                  label: '自适应动态降噪',
-                ),
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.adaptiveAnc, v ? 1 : 0),
               ),
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
@@ -253,11 +228,7 @@ class HomeControlsTab extends StatelessWidget {
                   style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
                 ),
                 value: s.vividTransparency,
-                onChanged: (v) => ctrl.updateYfySetting(
-                  YfySettingId.vividTransparency,
-                  v ? 1 : 0,
-                  label: '通透增强',
-                ),
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.vividTransparency, v ? 1 : 0),
               ),
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
@@ -266,11 +237,7 @@ class HomeControlsTab extends StatelessWidget {
                   style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
                 ),
                 value: s.windNoiseReduction,
-                onChanged: (v) => ctrl.updateYfySetting(
-                  YfySettingId.windNoise,
-                  v ? 1 : 0,
-                  label: '抗风噪 ${v ? "开启" : "关闭"}',
-                ),
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.windNoise, v ? 1 : 0),
               ),
               if (s.windNoiseReduction)
                 Padding(
@@ -293,11 +260,7 @@ class HomeControlsTab extends StatelessWidget {
                           ),
                         ),
                         selectedValue: s.windSensitivity.clamp(0, 2),
-                        onSelected: (v) => ctrl.updateYfySetting(
-                          YfySettingId.windNoiseSensitivity,
-                          v,
-                          label: '风噪灵敏度: ${windSensitivityLabels[v]}',
-                        ),
+                        onSelected: (v) => ctrl.stageYfySetting(YfySettingId.windNoiseSensitivity, v),
                       ),
                     ],
                   ),
@@ -307,79 +270,88 @@ class HomeControlsTab extends StatelessWidget {
         ),
         const SizedBox(height: 14),
 
-        // Spatial Audio, Multipoint EMP & Game Mode / A2DP Latency
+        // 空间音频（仅在已连接耳机芯片支持硬件陀螺仪时显示）
+        if (ctrl.supportsSpatialAudio) ...[
+          _GlassCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const _SectionHeader(icon: Icons.surround_sound_rounded, title: '空间音频'),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    const Text(
+                      '空间音频',
+                      style: TextStyle(fontSize: 14, color: Color(0xFF1C1C1E)),
+                    ),
+                    const Spacer(),
+                    _LiquidGlassMenuButton<HeadTrackingMode>(
+                      currentLabel: s.headTracking == HeadTrackingMode.headTracked
+                          ? '头部追踪'
+                          : s.headTracking == HeadTrackingMode.fixed
+                              ? '固定'
+                              : '关闭',
+                      options: const [
+                        _LiquidMenuOption(
+                          value: HeadTrackingMode.off,
+                          label: '关闭',
+                          icon: Icons.block_rounded,
+                        ),
+                        _LiquidMenuOption(
+                          value: HeadTrackingMode.fixed,
+                          label: '固定',
+                          icon: Icons.surround_sound_rounded,
+                        ),
+                        _LiquidMenuOption(
+                          value: HeadTrackingMode.headTracked,
+                          label: '头部追踪',
+                          icon: Icons.track_changes_rounded,
+                        ),
+                      ],
+                      selectedValue: s.headTracking,
+                      onSelected: (mode) => ctrl.stageSpatialMode(mode),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => ctrl.stageYfySetting(
+                          YfySettingId.gyroCalibrate,
+                          1,
+                        ),
+                        icon: const Icon(Icons.compass_calibration_rounded, size: 17),
+                        label: const Text('陀螺仪校准'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => ctrl.stageYfySetting(
+                          YfySettingId.gyroSync,
+                          1,
+                        ),
+                        icon: const Icon(Icons.sync_rounded, size: 17),
+                        label: const Text('双耳追踪居中'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
+
+        // 独立卡片：一拖二与低延迟（修复开关动画 & 延迟提交）
         _GlassCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const _SectionHeader(icon: Icons.surround_sound_rounded, title: '空间音频、一拖二与低延迟'),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  const Text(
-                    '空间音频',
-                    style: TextStyle(fontSize: 14, color: Color(0xFF1C1C1E)),
-                  ),
-                  const Spacer(),
-                  _LiquidGlassMenuButton<HeadTrackingMode>(
-                    currentLabel: s.headTracking == HeadTrackingMode.headTracked
-                        ? '头部追踪'
-                        : s.headTracking == HeadTrackingMode.fixed
-                            ? '固定'
-                            : '关闭',
-                    options: const [
-                      _LiquidMenuOption(
-                        value: HeadTrackingMode.off,
-                        label: '关闭',
-                        icon: Icons.block_rounded,
-                      ),
-                      _LiquidMenuOption(
-                        value: HeadTrackingMode.fixed,
-                        label: '固定',
-                        icon: Icons.surround_sound_rounded,
-                      ),
-                      _LiquidMenuOption(
-                        value: HeadTrackingMode.headTracked,
-                        label: '头部追踪',
-                        icon: Icons.track_changes_rounded,
-                      ),
-                    ],
-                    selectedValue: s.headTracking,
-                    onSelected: (mode) => ctrl.yfy?.setSpatialMode(mode).then((_) {
-                      ctrl.refreshDeviceState();
-                    }),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => ctrl.updateYfySetting(
-                        YfySettingId.gyroCalibrate,
-                        1,
-                        label: '已触发六轴陀螺仪水平校准',
-                      ),
-                      icon: const Icon(Icons.compass_calibration_rounded, size: 17),
-                      label: const Text('陀螺仪校准'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => ctrl.updateYfySetting(
-                        YfySettingId.gyroSync,
-                        1,
-                        label: '已同步双耳头部追踪中心点',
-                      ),
-                      icon: const Icon(Icons.sync_rounded, size: 17),
-                      label: const Text('双耳追踪居中'),
-                    ),
-                  ),
-                ],
-              ),
-              const Divider(height: 22, color: Color(0xFFE5E5EA)),
+              const _SectionHeader(icon: Icons.devices_rounded, title: '一拖二与低延迟'),
+              const SizedBox(height: 6),
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
                 title: const Text(
@@ -391,10 +363,9 @@ class HomeControlsTab extends StatelessWidget {
                   style: const TextStyle(color: Color(0xFF8E8E93), fontSize: 12),
                 ),
                 value: s.empEnabled,
-                onChanged: (v) => ctrl.updateYfySetting(
+                onChanged: (v) => ctrl.stageYfySetting(
                   YfySettingId.empMultipoint,
                   v ? 1 : 2,
-                  label: '一拖二双设备连接 ${v ? "开启" : "关闭"}',
                 ),
               ),
               SwitchListTile.adaptive(
@@ -410,10 +381,9 @@ class HomeControlsTab extends StatelessWidget {
                   style: const TextStyle(color: Color(0xFF8E8E93), fontSize: 12),
                 ),
                 value: s.gameMode,
-                onChanged: (v) => ctrl.updateYfySetting(
+                onChanged: (v) => ctrl.stageYfySetting(
                   YfySettingId.gameMode,
                   v ? 1 : 0,
-                  label: '游戏低延迟模式 ${v ? "开启" : "关闭"}',
                 ),
               ),
               if (ctrl.a2dpGameMs != null) _LatencyQuickTuner(ctrl: ctrl),
@@ -436,7 +406,7 @@ class HomeControlsTab extends StatelessWidget {
                   pressSensorCycleLabels.length,
                   (i) => DropdownMenuItem(value: i, child: Text(pressSensorCycleLabels[i])),
                 ),
-                onChanged: (v) => ctrl.updateYfySetting(YfySettingId.pressSensorL, v, label: '左耳长按功能'),
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.pressSensorL, v),
               ),
               _DropdownSettingRow(
                 title: '右耳长按压感切换',
@@ -445,7 +415,7 @@ class HomeControlsTab extends StatelessWidget {
                   pressSensorCycleLabels.length,
                   (i) => DropdownMenuItem(value: i, child: Text(pressSensorCycleLabels[i])),
                 ),
-                onChanged: (v) => ctrl.updateYfySetting(YfySettingId.pressSensorR, v, label: '右耳长按功能'),
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.pressSensorR, v),
               ),
               _DropdownSettingRow(
                 title: '左耳双击操作',
@@ -453,7 +423,7 @@ class HomeControlsTab extends StatelessWidget {
                 items: tapActionLabels.entries
                     .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
                     .toList(),
-                onChanged: (v) => ctrl.updateYfySetting(YfySettingId.doubleTapL, v, label: '左耳双击操作'),
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.doubleTapL, v),
               ),
               _DropdownSettingRow(
                 title: '右耳双击操作',
@@ -461,7 +431,7 @@ class HomeControlsTab extends StatelessWidget {
                 items: tapActionLabels.entries
                     .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
                     .toList(),
-                onChanged: (v) => ctrl.updateYfySetting(YfySettingId.doubleTapR, v, label: '右耳双击操作'),
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.doubleTapR, v),
               ),
               _DropdownSettingRow(
                 title: '左耳三击操作',
@@ -469,7 +439,7 @@ class HomeControlsTab extends StatelessWidget {
                 items: tapActionLabels.entries
                     .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
                     .toList(),
-                onChanged: (v) => ctrl.updateYfySetting(YfySettingId.tripleTapL, v, label: '左耳三击操作'),
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.tripleTapL, v),
               ),
               _DropdownSettingRow(
                 title: '右耳三击操作',
@@ -477,28 +447,20 @@ class HomeControlsTab extends StatelessWidget {
                 items: tapActionLabels.entries
                     .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
                     .toList(),
-                onChanged: (v) => ctrl.updateYfySetting(YfySettingId.tripleTapR, v, label: '右耳三击操作'),
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.tripleTapR, v),
               ),
               const Divider(height: 22, color: Color(0xFFE5E5EA)),
               _CommitSliderRow(
                 label: '左耳压感力度灵敏度',
                 value: s.pressSensitivityL.toDouble(),
                 unit: '%',
-                onCommit: (v) => ctrl.updateYfySetting(
-                  YfySettingId.pressSensitivityL,
-                  v.round(),
-                  label: '左耳压感灵敏度 ${v.round()}%',
-                ),
+                onCommit: (v) => ctrl.stageYfySetting(YfySettingId.pressSensitivityL, v.round()),
               ),
               _CommitSliderRow(
                 label: '右耳压感力度灵敏度',
                 value: s.pressSensitivityR.toDouble(),
                 unit: '%',
-                onCommit: (v) => ctrl.updateYfySetting(
-                  YfySettingId.pressSensitivityR,
-                  v.round(),
-                  label: '右耳压感灵敏度 ${v.round()}%',
-                ),
+                onCommit: (v) => ctrl.stageYfySetting(YfySettingId.pressSensitivityR, v.round()),
               ),
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
@@ -507,32 +469,20 @@ class HomeControlsTab extends StatelessWidget {
                   style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
                 ),
                 value: s.inEarDetection,
-                onChanged: (v) => ctrl.updateYfySetting(
-                  YfySettingId.inEarDetection,
-                  v ? 1 : 0,
-                  label: '入耳检测 ${v ? "开启" : "关闭"}',
-                ),
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.inEarDetection, v ? 1 : 0),
               ),
               if (s.inEarDetection) ...[
                 _CommitSliderRow(
                   label: '左耳入耳感应阈值',
                   value: s.inEarSensitivityL.toDouble(),
                   unit: '%',
-                  onCommit: (v) => ctrl.updateYfySetting(
-                    YfySettingId.inEarSensitivityL,
-                    v.round(),
-                    label: '左耳入耳灵敏度 ${v.round()}%',
-                  ),
+                  onCommit: (v) => ctrl.stageYfySetting(YfySettingId.inEarSensitivityL, v.round()),
                 ),
                 _CommitSliderRow(
                   label: '右耳入耳感应阈值',
                   value: s.inEarSensitivityR.toDouble(),
                   unit: '%',
-                  onCommit: (v) => ctrl.updateYfySetting(
-                    YfySettingId.inEarSensitivityR,
-                    v.round(),
-                    label: '右耳入耳灵敏度 ${v.round()}%',
-                  ),
+                  onCommit: (v) => ctrl.stageYfySetting(YfySettingId.inEarSensitivityR, v.round()),
                 ),
               ],
               SwitchListTile.adaptive(
@@ -542,25 +492,21 @@ class HomeControlsTab extends StatelessWidget {
                   style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
                 ),
                 value: s.touchWhileWorn,
-                onChanged: (v) => ctrl.updateYfySetting(
-                  YfySettingId.touchWhileWorn,
-                  v ? 1 : 0,
-                  label: '仅佩戴响应触控',
-                ),
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.touchWhileWorn, v ? 1 : 0),
               ),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                title: const Text(
-                  '头部动作接听/拒接来电 (点头接听，摇头挂断)',
-                  style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
+              if (ctrl.supportsHeadGestures)
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    '头部动作接听/拒接来电 (点头接听，摇头挂断)',
+                    style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
+                  ),
+                  value: s.headGestures,
+                  onChanged: (v) => ctrl.stageYfySetting(
+                    YfySettingId.headGestures,
+                    v ? 0x10 : 0x00,
+                  ),
                 ),
-                value: s.headGestures,
-                onChanged: (v) => ctrl.updateYfySetting(
-                  YfySettingId.headGestures,
-                  v ? 0x10 : 0x00,
-                  label: '头部动作控制',
-                ),
-              ),
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
                 title: const Text(
@@ -568,11 +514,7 @@ class HomeControlsTab extends StatelessWidget {
                   style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
                 ),
                 value: s.caseChime,
-                onChanged: (v) => ctrl.updateYfySetting(
-                  YfySettingId.caseChime,
-                  v ? 1 : 0,
-                  label: '充电仓提示音',
-                ),
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.caseChime, v ? 1 : 0),
               ),
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
@@ -581,59 +523,13 @@ class HomeControlsTab extends StatelessWidget {
                   style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
                 ),
                 value: s.heySiri,
-                onChanged: (v) => ctrl.updateYfySetting(
-                  YfySettingId.heySiri,
-                  v ? 1 : 0,
-                  label: '语音唤醒',
-                ),
+                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.heySiri, v ? 1 : 0),
               ),
             ],
           ),
         ),
         const SizedBox(height: 14),
 
-        // Find My Earbuds Chime
-        _GlassCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const _SectionHeader(icon: Icons.travel_explore_rounded, title: '查找耳机鸣叫寻物 (RACE 0x2C01)'),
-              const SizedBox(height: 6),
-              const Text(
-                '注意：请务必先将耳机从耳朵取下后再播放高频寻物蜂鸣音，保护听力。',
-                style: TextStyle(fontSize: 12, color: Color(0xFFFF9500)),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => ctrl.yfy?.triggerFindMe(enable: true, target: FindMeTarget.left),
-                      icon: const Icon(Icons.volume_up_rounded, size: 16),
-                      label: const Text('左耳响铃'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => ctrl.yfy?.triggerFindMe(enable: true, target: FindMeTarget.right),
-                      icon: const Icon(Icons.volume_up_rounded, size: 16),
-                      label: const Text('右耳响铃'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton.tonalIcon(
-                      onPressed: () => ctrl.yfy?.triggerFindMe(enable: false, target: FindMeTarget.both),
-                      icon: const Icon(Icons.volume_off_rounded, size: 16),
-                      label: const Text('停止'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
       ],
     );
   }
