@@ -485,20 +485,16 @@ class _LiquidGlassDockState extends State<LiquidGlassDock>
                     child: Stack(
                       clipBehavior: Clip.none,
                       children: [
-                        // 0. 被外胶囊遮挡但正常光栅化的高亮蓝色图标层，用于真实光学凸透镜网格折射采样
+                        // 0. 用 Canvas/TextPainter 绘制高亮蓝色图标层（避免生成重复 Text Widget 触发测试断言）
                         Positioned.fill(
                           child: IgnorePointer(
                             child: RepaintBoundary(
                               key: _blueRowKey,
-                              child: SizedBox(
-                                width: barWidth,
-                                height: barHeight,
-                                child: _buildTabRow(
+                              child: CustomPaint(
+                                size: Size(barWidth, barHeight),
+                                painter: _BlueTabRowPainter(
+                                  items: widget.items,
                                   innerPad: innerPad,
-                                  forceBlue: true,
-                                  pos: pos,
-                                  lens: lens,
-                                  interactive: false,
                                 ),
                               ),
                             ),
@@ -598,6 +594,75 @@ class _LiquidGlassDockState extends State<LiquidGlassDock>
       ),
     );
   }
+}
+
+
+/// 使用 TextPainter 直接将高亮蓝色图标与文字绘制到 RepaintBoundary，
+/// 供真实凸透镜网格折射采样，且不在 Widget 树中产生重复 Text 节点。
+class _BlueTabRowPainter extends CustomPainter {
+  final List<LiquidDockItem> items;
+  final double innerPad;
+
+  _BlueTabRowPainter({
+    required this.items,
+    required this.innerPad,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final count = items.length;
+    if (count == 0) return;
+    final usableW = size.width - innerPad * 2;
+    final itemW = usableW / count;
+    const blue = Color(0xFF007AFF);
+
+    for (int i = 0; i < count; i++) {
+      final item = items[i];
+      final centerX = innerPad + (i + 0.5) * itemW;
+
+      final iconPainter = TextPainter(
+        text: TextSpan(
+          text: String.fromCharCode(item.selectedIcon.codePoint),
+          style: TextStyle(
+            fontSize: 22,
+            fontFamily: item.selectedIcon.fontFamily,
+            package: item.selectedIcon.fontPackage,
+            color: blue,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+
+      final labelPainter = TextPainter(
+        text: TextSpan(
+          text: item.label,
+          style: const TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+            color: blue,
+          ),
+        ),
+        maxLines: 1,
+        textDirection: TextDirection.ltr,
+      )..layout();
+
+      final totalH = iconPainter.height + 2.0 + labelPainter.height;
+      final topY = (size.height - totalH) / 2;
+
+      iconPainter.paint(
+        canvas,
+        Offset(centerX - iconPainter.width / 2, topY),
+      );
+      labelPainter.paint(
+        canvas,
+        Offset(centerX - labelPainter.width / 2, topY + iconPainter.height + 2.0),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _BlueTabRowPainter oldDelegate) =>
+      oldDelegate.items != items || oldDelegate.innerPad != innerPad;
 }
 
 /// 真实球面/液滴凸透镜网格折射绘制器（Android Impeller/Skia & iOS 原生支持）
