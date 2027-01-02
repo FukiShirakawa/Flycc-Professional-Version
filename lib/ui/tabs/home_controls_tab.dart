@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../protocol/yfy_controller.dart';
 import '../../state/studio_controller.dart';
+import '../widgets/liquid_glass.dart';
 
 class HomeControlsTab extends StatelessWidget {
   final StudioController ctrl;
@@ -203,17 +204,13 @@ class HomeControlsTab extends StatelessWidget {
                 ),
               ],
               const Divider(height: 24, color: Color(0xFFE5E5EA)),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                title: const Text(
-                  '对话感知 (说话自动调低媒体并通透)',
-                  style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
+              if (ctrl.supportsConversationAwareness)
+                LiquidGlassSwitchRow(
+                  title: const Text('对话感知 (说话自动调低媒体并通透)'),
+                  value: s.conversationAwareness,
+                  onChanged: (v) => ctrl.stageYfySetting(YfySettingId.conversationAwareness, v ? 1 : 2),
                 ),
-                value: s.conversationAwareness,
-                onChanged: (v) => ctrl.stageYfySetting(YfySettingId.conversationAwareness, v ? 1 : 2),
-              ),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
+              LiquidGlassSwitchRow(
                 title: const Text(
                   '自适应动态环境降噪',
                   style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
@@ -221,8 +218,7 @@ class HomeControlsTab extends StatelessWidget {
                 value: s.adaptiveAnc,
                 onChanged: (v) => ctrl.stageYfySetting(YfySettingId.adaptiveAnc, v ? 1 : 0),
               ),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
+              LiquidGlassSwitchRow(
                 title: const Text(
                   '人声通透增强 (Vivid Transparency)',
                   style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
@@ -230,8 +226,7 @@ class HomeControlsTab extends StatelessWidget {
                 value: s.vividTransparency,
                 onChanged: (v) => ctrl.stageYfySetting(YfySettingId.vividTransparency, v ? 1 : 0),
               ),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
+              LiquidGlassSwitchRow(
                 title: const Text(
                   '抗风噪抑制 (户外骑行防风声)',
                   style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
@@ -265,6 +260,68 @@ class HomeControlsTab extends StatelessWidget {
                     ],
                   ),
                 ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // 快捷切换已刷入的硬件 EQ 槽位
+        _GlassCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const _SectionHeader(icon: Icons.equalizer_rounded, title: '硬件 EQ 槽位快捷切换'),
+              const SizedBox(height: 10),
+              Row(
+                children: List.generate(4, (i) {
+                  final slot = i + 1;
+                  final active = ctrl.targetFlashSlot == slot;
+                  final label = ctrl.getSlotDisplayLabel(slot);
+                  return Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.only(left: i == 0 ? 0 : 6),
+                      child: LiquidPressEffect(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () => ctrl.switchHardwareEqSlot(slot),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: active
+                                ? const Color(0xFF007AFF)
+                                : const Color(0xFFF2F2F7),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Column(
+                            children: [
+                              Text(
+                                '槽$slot',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: active ? Colors.white : const Color(0xFF1C1C1E),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: active
+                                      ? Colors.white.withValues(alpha: 0.9)
+                                      : const Color(0xFF8E8E93),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              ),
             ],
           ),
         ),
@@ -350,26 +407,25 @@ class HomeControlsTab extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const _SectionHeader(icon: Icons.devices_rounded, title: '一拖二与低延迟'),
+              _SectionHeader(icon: Icons.devices_rounded, title: ctrl.supportsEmpMultipoint ? '一拖二与低延迟' : '低延迟模式'),
               const SizedBox(height: 6),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                title: const Text(
-                  '双设备一拖二无缝切换 (EMP Multipoint)',
-                  style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
+              if (ctrl.supportsEmpMultipoint)
+                LiquidGlassSwitchRow(
+                  title: const Text(
+                    '双设备一拖二无缝切换 (EMP Multipoint)',
+                    style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
+                  ),
+                  subtitle: Text(
+                    '切换策略: ${s.empMode == EmpSwitchMode.smart ? "智能音频优先" : "标准抢占"}',
+                    style: const TextStyle(color: Color(0xFF8E8E93), fontSize: 12),
+                  ),
+                  value: s.empEnabled,
+                  onChanged: (v) => ctrl.stageYfySetting(
+                    YfySettingId.empMultipoint,
+                    v ? 1 : 2,
+                  ),
                 ),
-                subtitle: Text(
-                  '切换策略: ${s.empMode == EmpSwitchMode.smart ? "智能音频优先" : "标准抢占"}',
-                  style: const TextStyle(color: Color(0xFF8E8E93), fontSize: 12),
-                ),
-                value: s.empEnabled,
-                onChanged: (v) => ctrl.stageYfySetting(
-                  YfySettingId.empMultipoint,
-                  v ? 1 : 2,
-                ),
-              ),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
+              LiquidGlassSwitchRow(
                 title: const Text(
                   '游戏超低延迟模式 (Game Mode)',
                   style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
@@ -462,8 +518,7 @@ class HomeControlsTab extends StatelessWidget {
                 unit: '%',
                 onCommit: (v) => ctrl.stageYfySetting(YfySettingId.pressSensitivityR, v.round()),
               ),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
+              LiquidGlassSwitchRow(
                 title: const Text(
                   '光学 / 电容入耳检测 (取下暂停，戴上播放)',
                   style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
@@ -485,8 +540,7 @@ class HomeControlsTab extends StatelessWidget {
                   onCommit: (v) => ctrl.stageYfySetting(YfySettingId.inEarSensitivityR, v.round()),
                 ),
               ],
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
+              LiquidGlassSwitchRow(
                 title: const Text(
                   '防误触：仅佩戴入耳时响应柄部按压',
                   style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
@@ -495,8 +549,7 @@ class HomeControlsTab extends StatelessWidget {
                 onChanged: (v) => ctrl.stageYfySetting(YfySettingId.touchWhileWorn, v ? 1 : 0),
               ),
               if (ctrl.supportsHeadGestures)
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
+                LiquidGlassSwitchRow(
                   title: const Text(
                     '头部动作接听/拒接来电 (点头接听，摇头挂断)',
                     style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
@@ -507,8 +560,7 @@ class HomeControlsTab extends StatelessWidget {
                     v ? 0x10 : 0x00,
                   ),
                 ),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
+              LiquidGlassSwitchRow(
                 title: const Text(
                   '充电仓开盖/充电提示音',
                   style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
@@ -516,8 +568,7 @@ class HomeControlsTab extends StatelessWidget {
                 value: s.caseChime,
                 onChanged: (v) => ctrl.stageYfySetting(YfySettingId.caseChime, v ? 1 : 0),
               ),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
+              LiquidGlassSwitchRow(
                 title: const Text(
                   '语音唤醒 ("嘿 Siri")',
                   style: TextStyle(color: Color(0xFF1C1C1E), fontSize: 14.5),
@@ -1331,37 +1382,47 @@ class _DropdownSettingRow extends StatelessWidget {
     required this.onChanged,
   });
 
+  String _labelOf(DropdownMenuItem<int> item) {
+    final child = item.child;
+    if (child is Text && child.data != null) return child.data!;
+    return item.value?.toString() ?? '';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final options = items
+        .where((e) => e.value != null)
+        .map((e) => LiquidMenuOption<int>(
+              value: e.value!,
+              label: _labelOf(e),
+              icon: Icons.touch_app_rounded,
+            ))
+        .toList();
+    final matched = items.firstWhere(
+      (e) => e.value == value,
+      orElse: () => items.first,
+    );
+
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         children: [
           Expanded(
             flex: 4,
-            child: Text(title, style: const TextStyle(fontSize: 13.5, color: Color(0xFF1C1C1E))),
+            child: Text(
+              title,
+              style: const TextStyle(fontSize: 13.5, color: Color(0xFF1C1C1E)),
+            ),
           ),
+          const SizedBox(width: 8),
           Expanded(
             flex: 5,
-            child: DropdownButtonFormField<int>(
-              initialValue: value,
-              isExpanded: true,
-              dropdownColor: Colors.white,
-              style: const TextStyle(fontSize: 13, color: Color(0xFF1C1C1E)),
-              decoration: InputDecoration(
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                filled: true,
-                fillColor: const Color(0xFFF2F2F7),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-              items: items,
-              onChanged: (v) {
-                if (v != null) onChanged(v);
-              },
+            child: LiquidGlassMenuButton<int>(
+              currentLabel: _labelOf(matched),
+              options: options,
+              selectedValue: value,
+              onSelected: onChanged,
+              expand: true,
             ),
           ),
         ],
